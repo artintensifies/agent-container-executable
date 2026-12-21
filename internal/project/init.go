@@ -57,7 +57,7 @@ func InitInteractive(args []string) error {
 		")",
 		"",
 		"type EchoArgs struct {",
-		"\tMessage string",
+		"\tMessage string " + string(rune(96)) + "json:\"message\"" + string(rune(96)),
 		"}",
 		"",
 		"func echo(ctx context.Context, req *mcp.CallToolRequest, args EchoArgs) (*mcp.CallToolResult, any, error) {",
