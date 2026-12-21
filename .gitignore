@@ -1,0 +1,7 @@
+acx
+acx.exe
+dist/
+build/
+*.acx
+*.exe
+*.test
