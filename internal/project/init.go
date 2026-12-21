@@ -45,33 +45,35 @@ func InitInteractive(args []string) error {
 		return fmt.Errorf("create project directory: %w", err)
 	}
 	manifest := fmt.Sprintf("name = %q\nformat_version = 1\nprotocol = \"mcp\"\ndescription = \"ACX MCP application container\"\n\n[client]\nentrypoint = \"client/capabilities\"\n", name)
-	entry := fmt.Sprintf(\`package main
-
-import (
-	"context"
-	"log"
-	"os"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-)
-
-type EchoArgs struct {
-	Message string
-}
-
-func echo(ctx context.Context, req *mcp.CallToolRequest, args EchoArgs) (*mcp.CallToolResult, any, error) {
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: args.Message}}}, nil, nil
-}
-
-func main() {
-	server := mcp.NewServer(&mcp.Implementation{Name: %q, Version: "0.1.0"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "echo", Description: "Returns the supplied message."}, echo)
-	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
-		log.New(os.Stderr, "acx-container: ", log.LstdFlags).Print(err)
-		os.Exit(1)
-	}
-}
-\`, name)
+	entry := strings.Join([]string{
+		"package main",
+		"",
+		"import (",
+		"\t\"context\"",
+		"\t\"log\"",
+		"\t\"os\"",
+		"",
+		"\t\"github.com/modelcontextprotocol/go-sdk/mcp\"",
+		")",
+		"",
+		"type EchoArgs struct {",
+		"\tMessage string",
+		"}",
+		"",
+		"func echo(ctx context.Context, req *mcp.CallToolRequest, args EchoArgs) (*mcp.CallToolResult, any, error) {",
+		"\treturn &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: args.Message}}}, nil, nil",
+		"}",
+		"",
+		"func main() {",
+		"\tserver := mcp.NewServer(&mcp.Implementation{Name: " + fmt.Sprintf("%q", name) + ", Version: \"0.1.0\"}, nil)",
+		"\tmcp.AddTool(server, &mcp.Tool{Name: \"echo\", Description: \"Returns the supplied message.\"}, echo)",
+		"\tif err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {",
+		"\t\tlog.New(os.Stderr, \"acx-container: \", log.LstdFlags).Print(err)",
+		"\t\tos.Exit(1)",
+		"\t}",
+		"}",
+		"",
+	}, "\n")
 	files := map[string]string{
 		"acx.toml": manifest,
 		"go.mod": "module acx.local/" + name + "\n\ngo 1.26.4\n\nrequire github.com/modelcontextprotocol/go-sdk v1.9.1\n",
