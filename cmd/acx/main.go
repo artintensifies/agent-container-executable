@@ -72,3 +72,17 @@ func buildProject(projectPath, outputPath, targetOS, targetArch string) error {
 	if err := project.Validate(projectPath); err != nil { return err }
 	return packaging.Build(projectPath, outputPath, targetOS, targetArch)
 }
+
+func newServeCommand(version string) *cobra.Command {
+	var port int
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Start the local ACX HTTP and MCP runtime server",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return acxruntime.Serve(version, port)
+		},
+	}
+	cmd.Flags().IntVar(&port, "port", 7000, "Local runtime server port")
+	return cmd
+}
