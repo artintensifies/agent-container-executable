@@ -39,6 +39,39 @@ type hostHealth struct {
 	Tools int `json:"tools"`
 }
 
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(status int) {
+	if w.status != 0 {
+		return
+	}
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusRecorder) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *statusRecorder) Flush() {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (w *statusRecorder) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 func ServeContainer(version string, port int, packagePath string) error {
 	if port < 1 || port > 65535 { return fmt.Errorf("port must be between 1 and 65535") }
 	resolved, err := discoverPackage(packagePath)
@@ -106,8 +139,19 @@ func ServeContainer(version string, port int, packagePath string) error {
 	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		log.Printf("INFO  MCP request received: %s %s", r.Method, r.URL.Path)
-		mcpHandler.ServeHTTP(w, r)
-		log.Printf("INFO  MCP request completed: %s %s (%s)", r.Method, r.URL.Path, time.Since(started).Round(time.Millisecond))
+		recorder := &statusRecorder{ResponseWriter: w}
+		mcpHandler.ServeHTTP(recorder, r)
+		status := recorder.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		level := "INFO "
+		if status >= 500 {
+			level = "ERROR"
+		} else if status >= 400 {
+			level = "WARN "
+		}
+		log.Printf("%s MCP request completed: %s %s -> %d %s (%s)", level, r.Method, r.URL.Path, status, http.StatusText(status), time.Since(started).Round(time.Millisecond))
 	}))
 	httpServer := &http.Server{Addr:address, Handler:mux, ReadHeaderTimeout:5*time.Second, IdleTimeout:60*time.Second, MaxHeaderBytes:1<<20}
 	ready.Store(true)
