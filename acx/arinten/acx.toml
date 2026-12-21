@@ -1,0 +1,9 @@
+name = "arinten"
+format_version = 1
+description = "ACX application container"
+
+[client]
+enabled = true
+
+[server]
+enabled = true
