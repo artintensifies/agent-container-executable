@@ -66,7 +66,20 @@ func ServeContainer(version string, port int, packagePath string) error {
 		toolCopy := *tool
 		toolName := tool.Name
 		host.AddTool(&toolCopy, func(callCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return session.CallTool(callCtx, &mcp.CallToolParams{Name:toolName, Arguments:req.Params.Arguments, Meta:req.Params.Meta})
+			started := time.Now()
+			log.Printf("INFO  Tool execution started: %s", toolName)
+			result, callErr := session.CallTool(callCtx, &mcp.CallToolParams{Name:toolName, Arguments:req.Params.Arguments, Meta:req.Params.Meta})
+			elapsed := time.Since(started).Round(time.Millisecond)
+			if callErr != nil {
+				log.Printf("ERROR Tool execution failed: %s (%s): %v", toolName, elapsed, callErr)
+				return nil, callErr
+			}
+			if result != nil && result.IsError {
+				log.Printf("WARN  Tool execution returned an error result: %s (%s)", toolName, elapsed)
+			} else {
+				log.Printf("INFO  Tool execution completed: %s (%s) success", toolName, elapsed)
+			}
+			return result, nil
 		})
 		toolCount++
 	}
@@ -89,7 +102,13 @@ func ServeContainer(version string, port int, packagePath string) error {
 		if !ready.Load() { write(w, r, http.StatusServiceUnavailable, "not_ready"); return }
 		write(w, r, http.StatusOK, "ready")
 	})
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return host }, nil))
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return host }, nil)
+	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		log.Printf("INFO  MCP request received: %s %s", r.Method, r.URL.Path)
+		mcpHandler.ServeHTTP(w, r)
+		log.Printf("INFO  MCP request completed: %s %s (%s)", r.Method, r.URL.Path, time.Since(started).Round(time.Millisecond))
+	}))
 	httpServer := &http.Server{Addr:address, Handler:mux, ReadHeaderTimeout:5*time.Second, IdleTimeout:60*time.Second, MaxHeaderBytes:1<<20}
 	ready.Store(true)
 	log.Printf("ACX Runtime %s", version)
