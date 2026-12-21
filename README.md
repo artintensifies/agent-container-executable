@@ -1,57 +1,66 @@
-# ACX
+# ACX — AI Container Execution
 
-ACX (AI Container Execution) is a portable application container format and CLI.
+ACX turns an OpenAPI-described website API into a portable local MCP application.
 
 ## Install
 
-```sh
+```powershell
 go install github.com/artintensifies/acx/cmd/acx@latest
 ```
 
-Ensure the Go bin directory is on PATH (Windows: usually `%USERPROFILE%\go\bin`).
+Ensure the Go bin directory is on PATH.
 
 ## Quick start
 
-```sh
-acx init arinten
-cd arinten
-acx run .
+```powershell
+acx init my-website
+cd my-website
+acx import .\openapi.yaml
+$env:ACX_API_BASE_URL = "https://api.example.com"
+$env:ACX_API_TOKEN = "your-runtime-token"
+acx validate .
+acx dev
 ```
 
-The initializer creates a Go capability entry point. `acx run .` compiles it for the current OS and architecture, packages it, and launches it.
+The local API container exposes:
 
-```sh
-acx build .
-acx inspect arinten.acx
-acx run arinten.acx
+- `http://127.0.0.1:7000/mcp` — MCP Streamable HTTP endpoint (JSON responses).
+- `http://127.0.0.1:7000/healthz` — liveness.
+- `http://127.0.0.1:7000/readyz` — readiness and tool count.
+
+Use an MCP client or an HTTP JSON-RPC client to call `initialize`, `tools/list`, and `tools/call`.
+
+## Build and run anywhere
+
+```powershell
+acx build . --os windows --arch amd64
+acx inspect .\my-website.acx
+acx serve .\my-website.acx
 ```
 
-Cross-build with `acx build . --os linux --arch amd64`, `--os windows --arch amd64`, or `--os darwin --arch arm64`.
+Build for another supported target with `--os linux --arch amd64`, `--os darwin --arch arm64`, etc. The receiving machine needs a compatible ACX runtime/CLI. The package contains the compiled workload and normalized OpenAPI document; it does not contain API credentials.
 
-## Layout
+## Runtime configuration
 
-```text
-project/
-  acx.toml
-  client/capabilities/main.go
-  client/adapters/
-  client/protocols/
-  server/identity/
-  server/authorization/
-  server/credentials/
-  server/policies/
-  assets/
-```
+- `ACX_API_BASE_URL` overrides the first OpenAPI `servers[].url`.
+- `ACX_API_TOKEN` is sent as `Authorization: Bearer ...`.
+- `ACX_API_KEY` is sent as `X-API-Key: ...`.
+- `ACX_LISTEN_ADDR` changes the local listen address (default `127.0.0.1:7000`).
 
-## Current limitations
+Set credentials in the runtime environment, never in the OpenAPI file or the `.acx` artifact.
 
-The development package is currently ZIP-based with an `.acx` extension. It is not a security boundary. The runner extracts to a private temporary directory and launches a compiled child process. OS sandboxing, signatures, encryption, resource quotas, and network policies are not implemented. Only run packages you trust.
+## Current beta scope
 
-The current execution target is a compiled Go capability entry point. MCP/UCP and other language runtimes are not implemented yet.
+- OpenAPI 3.0 and 3.1 documents in YAML or JSON.
+- HTTP operations: GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS.
+- Generated MCP tools with path/query/header parameters and JSON request bodies.
+- Local testing and compiled, OS-specific `.acx` packages.
+
+Known limitations: OAuth flows, advanced OpenAPI reference resolution, multipart uploads, per-operation security policies, and full JSON Schema validation are not implemented yet. The current runtime is a local process runner, not a security sandbox. Only run trusted packages. Bind to loopback unless you deliberately provide network access controls.
 
 ## Development
 
 ```sh
 go test ./...
-go build -o acx ./cmd/acx
+go build ./cmd/acx
 ```
