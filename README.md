@@ -1,66 +1,51 @@
-# ACX — AI Container Execution
+# ACX - AI Container Execution
 
-ACX turns an OpenAPI-described website API into a portable local MCP application.
+ACX packages API-backed applications and MCP tools into portable .acx artifacts. It includes a CLI, an MCP container host, and an OpenAPI importer.
 
-## Install
+## OpenAPI API container
 
-```powershell
-go install github.com/artintensifies/acx/cmd/acx@latest
-```
+    acx init my-website
+    cd my-website
+    acx import .\\openapi.yaml
+    $env:ACX_API_BASE_URL = "https://api.example.com"
+    $env:ACX_API_TOKEN = "your-runtime-token"
+    acx validate .
+    acx dev
 
-Ensure the Go bin directory is on PATH.
+The OpenAPI importer generates MCP tool definitions from supported HTTP operations. The generated application exposes its MCP endpoint at http://127.0.0.1:7000/mcp, plus /healthz and /readyz.
 
-## Quick start
+## Native MCP container
 
-```powershell
-acx init my-website
-cd my-website
-acx import .\openapi.yaml
-$env:ACX_API_BASE_URL = "https://api.example.com"
-$env:ACX_API_TOKEN = "your-runtime-token"
-acx validate .
-acx dev
-```
+    acx init weather
+    cd weather
+    acx validate .
+    acx build .
+    acx serve
 
-The local API container exposes:
+The native MCP host discovers the container's tools and exposes them over Streamable HTTP at http://127.0.0.1:7000/mcp. Health endpoints are /healthz and /readyz. Select a package explicitly with acx serve --file weather.acx if multiple packages exist.
 
-- `http://127.0.0.1:7000/mcp` — MCP Streamable HTTP endpoint (JSON responses).
-- `http://127.0.0.1:7000/healthz` — liveness.
-- `http://127.0.0.1:7000/readyz` — readiness and tool count.
+## Build and run
 
-Use an MCP client or an HTTP JSON-RPC client to call `initialize`, `tools/list`, and `tools/call`.
+    acx build . --os windows --arch amd64
+    acx inspect .\\my-website.acx
+    acx run .\\my-website.acx
 
-## Build and run anywhere
-
-```powershell
-acx build . --os windows --arch amd64
-acx inspect .\my-website.acx
-acx serve .\my-website.acx
-```
-
-Build for another supported target with `--os linux --arch amd64`, `--os darwin --arch arm64`, etc. The receiving machine needs a compatible ACX runtime/CLI. The package contains the compiled workload and normalized OpenAPI document; it does not contain API credentials.
+Each build currently targets one OS/architecture. The receiving machine needs a compatible ACX CLI/runtime. Multi-platform single-artifact execution is not implemented yet.
 
 ## Runtime configuration
 
-- `ACX_API_BASE_URL` overrides the first OpenAPI `servers[].url`.
-- `ACX_API_TOKEN` is sent as `Authorization: Bearer ...`.
-- `ACX_API_KEY` is sent as `X-API-Key: ...`.
-- `ACX_LISTEN_ADDR` changes the local listen address (default `127.0.0.1:7000`).
+- ACX_API_BASE_URL overrides the first OpenAPI servers[].url.
+- ACX_API_TOKEN is sent as Authorization: Bearer ...
+- ACX_API_KEY is sent as X-API-Key: ...
+- ACX_LISTEN_ADDR changes the OpenAPI app listen address (default 127.0.0.1:7000).
 
-Set credentials in the runtime environment, never in the OpenAPI file or the `.acx` artifact.
+Credentials are supplied at runtime and are not copied into the .acx artifact.
 
-## Current beta scope
+## Current limits
 
-- OpenAPI 3.0 and 3.1 documents in YAML or JSON.
-- HTTP operations: GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS.
-- Generated MCP tools with path/query/header parameters and JSON request bodies.
-- Local testing and compiled, OS-specific `.acx` packages.
-
-Known limitations: OAuth flows, advanced OpenAPI reference resolution, multipart uploads, per-operation security policies, and full JSON Schema validation are not implemented yet. The current runtime is a local process runner, not a security sandbox. Only run trusted packages. Bind to loopback unless you deliberately provide network access controls.
+OpenAPI 3.0/3.1 YAML and JSON are supported. Advanced $ref resolution, OAuth flows, multipart uploads, per-operation security policies, and complete JSON Schema validation are not implemented. The .acx archive is a packaging format, not an OS security boundary. The native MCP host binds to loopback and has no remote authentication. Only run trusted packages.
 
 ## Development
 
-```sh
-go test ./...
-go build ./cmd/acx
-```
+    go test ./...
+    go build ./cmd/acx
