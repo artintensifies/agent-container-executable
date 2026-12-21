@@ -72,7 +72,7 @@ func Serve(version string, port int) error {
 	log.Printf("Health http://%s/healthz", address)
 	log.Printf("Ready  http://%s/readyz", address)
 	log.Printf("MCP    http://%s/mcp", address)
-	log.Printf("Status READY (loopback only; Ctrl+C to stop)",)
+	log.Print("Status READY (loopback only; Ctrl+C to stop)")
 
 	errCh := make(chan error, 1)
 	go func() {
