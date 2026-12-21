@@ -167,7 +167,7 @@ func extractRuntime(packagePath string) (string, func(), error) {
 	for _, f := range r.File {
 		n := f.Name
 		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(n)))
-		if n == "" || strings.Contains(n, "\") || filepath.IsAbs(n) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") { return fail(fmt.Errorf("unsafe package path: %q", n)) }
+		if n == "" || strings.Contains(n, "\\") || filepath.IsAbs(n) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") { return fail(fmt.Errorf("unsafe package path: %q", n)) }
 		if f.UncompressedSize64 > hostMaxEntrySize { return fail(fmt.Errorf("package entry exceeds size limit: %s", n)) }
 		total += f.UncompressedSize64
 		if total > hostMaxTotalSize { return fail(fmt.Errorf("container exceeds extraction size limit")) }
