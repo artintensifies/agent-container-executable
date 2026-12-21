@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -60,6 +59,5 @@ func Build(projectPath, outputPath, targetOS, targetArch string) error {
 	if err := os.Remove(outputAbs); err != nil && !os.IsNotExist(err) { _ = os.Remove(tmp); return err }
 	if err := os.Rename(tmp, outputAbs); err != nil { _ = os.Remove(tmp); return err }
 	fmt.Printf("Built ACX package: %s (%s/%s)\n", outputAbs, targetOS, targetArch)
-	_ = runtime.GOOS // keep the runtime target explicit in build diagnostics
 	return nil
 }

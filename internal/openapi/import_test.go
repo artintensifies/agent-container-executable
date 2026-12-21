@@ -3,6 +3,7 @@ package openapi
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -23,6 +24,9 @@ func TestImportOpenAPIYAML(t *testing.T) {
 	if doc["openapi"] != "3.0.3" { t.Fatalf("unexpected OpenAPI version: %v", doc["openapi"]) }
 	entry, err := os.ReadFile(filepath.Join(root, "client", "capabilities", "main.go")); if err != nil { t.Fatal(err) }
 	if len(entry)==0 { t.Fatal("generated MCP entry point is empty") }
+	cmd := exec.Command("go", "build", "-o", filepath.Join(root, "acx-test"), "./client/capabilities")
+	cmd.Dir = root
+	if output, err := cmd.CombinedOutput(); err != nil { t.Fatalf("generated MCP application did not compile: %v\n%s", err, output) }
 }
 
 func TestImportRejectsUnsupportedVersion(t *testing.T) {

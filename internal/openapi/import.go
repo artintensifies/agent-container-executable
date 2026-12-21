@@ -67,7 +67,8 @@ func Import(projectDir, specPath string) error {
 	}
 	module := filepath.Join(projectDir, "go.mod")
 	if _, err := os.Stat(module); os.IsNotExist(err) {
-		name := filepath.Base(filepath.Clean(projectDir))
+		name := strings.ToLower(filepath.Base(filepath.Clean(projectDir)))
+		if name == "." || name == string(os.PathSeparator) { name = "api" }
 		if err := os.WriteFile(module, []byte("module acx.local/"+name+"\n\ngo 1.23\n"), 0644); err != nil {
 			return fmt.Errorf("write project go.mod: %w", err)
 		}
