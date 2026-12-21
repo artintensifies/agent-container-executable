@@ -45,7 +45,33 @@ func InitInteractive(args []string) error {
 		return fmt.Errorf("create project directory: %w", err)
 	}
 	manifest := fmt.Sprintf("name = %q\nformat_version = 1\nprotocol = \"mcp\"\ndescription = \"ACX MCP application container\"\n\n[client]\nentrypoint = \"client/capabilities\"\n", name)
-	entry := "package main\n\nimport (\n\t\"context\"\n\t\"log\"\n\t\"os\"\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\ntype EchoArgs struct {\n\tMessage string \`json:\"message\"\`\n}\n\nfunc echo(ctx context.Context, req *mcp.CallToolRequest, args EchoArgs) (*mcp.CallToolResult, any, error) {\n\treturn &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: args.Message}}}, nil, nil\n}\n\nfunc main() {\n\tserver := mcp.NewServer(&mcp.Implementation{Name: \"" + name + "\", Version: \"0.1.0\"}, nil)\n\tmcp.AddTool(server, &mcp.Tool{Name: \"echo\", Description: \"Returns the supplied message.\"}, echo)\n\tif err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {\n\t\tlog.New(os.Stderr, \"acx-container: \", log.LstdFlags).Print(err)\n\t\tos.Exit(1)\n\t}\n}\n"
+	entry := fmt.Sprintf(\`package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type EchoArgs struct {
+	Message string
+}
+
+func echo(ctx context.Context, req *mcp.CallToolRequest, args EchoArgs) (*mcp.CallToolResult, any, error) {
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: args.Message}}}, nil, nil
+}
+
+func main() {
+	server := mcp.NewServer(&mcp.Implementation{Name: %q, Version: "0.1.0"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "echo", Description: "Returns the supplied message."}, echo)
+	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+		log.New(os.Stderr, "acx-container: ", log.LstdFlags).Print(err)
+		os.Exit(1)
+	}
+}
+\`, name)
 	files := map[string]string{
 		"acx.toml": manifest,
 		"go.mod": "module acx.local/" + name + "\n\ngo 1.26.4\n\nrequire github.com/modelcontextprotocol/go-sdk v1.9.1\n",
