@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	packaging "github.com/artintensifies/acx/internal/package"
 )
 
 const (
@@ -43,6 +44,7 @@ func ServeContainer(version string, port int, packagePath string) error {
 	resolved, err := discoverPackage(packagePath)
 	if err != nil { return err }
 	containerName := strings.TrimSuffix(filepath.Base(resolved), filepath.Ext(resolved))
+	if err := packaging.Inspect(resolved); err != nil { return fmt.Errorf("container validation failed: %w", err) }
 	executable, cleanup, err := extractRuntime(resolved)
 	if err != nil { return err }
 	defer cleanup()
