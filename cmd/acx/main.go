@@ -17,7 +17,7 @@ const version = "0.3.0"
 func main() {
 	root := &cobra.Command{
 		Use: "acx", Short: "ACX - AI Container Execution",
-		Long: "Create, build, inspect, run, and serve ACX application containers.",
+		Long: "Create, build, inspect, run, and host ACX application containers.",
 		SilenceUsage: true, SilenceErrors: true,
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
@@ -25,28 +25,20 @@ func main() {
 		&cobra.Command{Use: "version", Short: "Display ACX version", Run: func(cmd *cobra.Command, args []string) {
 			fmt.Printf("ACX %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		}},
-		&cobra.Command{Use: "init [name]", Short: "Create a new ACX project", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			return project.Init(args[0])
+		&cobra.Command{Use: "init [name]", Short: "Create an MCP container project", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			return project.InitInteractive(args)
 		}},
-		&cobra.Command{Use: "validate [project]", Short: "Validate an ACX project", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		&cobra.Command{Use: "validate [project]", Short: "Validate an ACX container project", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			if err := project.Validate(args[0]); err != nil { return err }
-			fmt.Println("ACX project is valid.")
+			fmt.Println("ACX container project is valid.")
 			return nil
 		}},
 		newBuildCommand(),
 		&cobra.Command{Use: "inspect [file]", Short: "Inspect an ACX container", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			return packaging.Inspect(args[0])
 		}},
-		&cobra.Command{Use: "run [project-or-package]", Short: "Run an ACX project or package", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			target := args[0]
-			info, err := os.Stat(target)
-			if err == nil && info.IsDir() {
-				name := filepath.Base(filepath.Clean(target))
-				output := filepath.Join(target, name+".acx")
-				if err := buildProject(target, output, runtime.GOOS, runtime.GOARCH); err != nil { return err }
-				return acxruntime.Run(output)
-			}
-			return acxruntime.Run(target)
+		&cobra.Command{Use: "run [file]", Short: "Run an MCP container directly", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			return acxruntime.Run(args[0])
 		}},
 		newServeCommand(version),
 	)
@@ -58,10 +50,10 @@ func main() {
 
 func newBuildCommand() *cobra.Command {
 	var targetOS, targetArch string
-	cmd := &cobra.Command{Use: "build [project]", Short: "Compile and package an ACX project", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "build [project]", Short: "Validate, compile and package an ACX container", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if targetOS == "" { targetOS = runtime.GOOS }
 		if targetArch == "" { targetArch = runtime.GOARCH }
-		return buildProject(args[0], filepath.Base(filepath.Clean(args[0]))+".acx", targetOS, targetArch)
+		return buildProject(args[0], "", targetOS, targetArch)
 	}}
 	cmd.Flags().StringVar(&targetOS, "os", "", "Target OS (windows, linux, darwin)")
 	cmd.Flags().StringVar(&targetArch, "arch", "", "Target architecture (amd64, arm64, 386, arm)")
@@ -75,14 +67,16 @@ func buildProject(projectPath, outputPath, targetOS, targetArch string) error {
 
 func newServeCommand(version string) *cobra.Command {
 	var port int
+	var packagePath string
 	cmd := &cobra.Command{
-		Use:   "serve",
-		Short: "Start the local ACX HTTP and MCP runtime server",
-		Args:  cobra.NoArgs,
+		Use: "serve", Short: "Host the MCP container in the current directory",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return acxruntime.Serve(version, port)
+			if packagePath == "" { packagePath = filepath.Join(".", "") }
+			return acxruntime.ServeContainer(version, port, packagePath)
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", 7000, "Local runtime server port")
+	cmd.Flags().StringVarP(&packagePath, "file", "f", "", "ACX package to host (default: discover one .acx file in the current directory)")
 	return cmd
 }
