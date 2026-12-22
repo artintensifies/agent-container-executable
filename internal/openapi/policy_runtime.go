@@ -18,6 +18,7 @@ func init() {
 	if err := yaml.Unmarshal(raw, &parsed); err != nil { fatal(fmt.Errorf("parse policies.yaml: %w", err)) }
 	if str(parsed["version"]) != "1.0" { fatal(fmt.Errorf("unsupported policy version %q", str(parsed["version"]))) }
 	defaults := obj(parsed["default"])
+	if defaults == nil { defaults = map[string]any{}; parsed["default"] = defaults }
 	if defaults["enabled"] == nil { defaults["enabled"] = true }
 	if defaults["effect"] == nil { defaults["effect"] = "deny" }
 	effect := str(defaults["effect"])
