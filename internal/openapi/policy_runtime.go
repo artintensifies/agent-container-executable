@@ -3,6 +3,7 @@ package openapi
 // policyRuntimeSource is appended to generated API containers. It enforces
 // the developer-authored YAML policy before an MCP tool call reaches the API.
 const policyRuntimeSource = `
+var activeConnections map[string]any
 var capabilityConfig = map[string]bool{}
 var capabilityConfigLoaded bool
 
@@ -12,6 +13,11 @@ var activePolicy = map[string]any{
 }
 
 func init() {
+	connectionRaw, connectionErr := os.ReadFile("connections.yaml")
+	if connectionErr == nil {
+		if err := yaml.Unmarshal(connectionRaw, &activeConnections); err != nil { fatal(fmt.Errorf("parse connections.yaml: %w", err)) }
+	} else if !os.IsNotExist(connectionErr) { fatal(fmt.Errorf("read connections.yaml: %w", connectionErr)) }
+
 	capabilityRaw, capabilityErr := os.ReadFile("capabilities.yaml")
 	if capabilityErr == nil {
 		capabilityConfigLoaded = true
@@ -72,6 +78,23 @@ func policyMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func connectionBaseURL() string {
+	connections := obj(activeConnections["connections"])
+	api := obj(connections["api"])
+	return str(api["base_url"])
+}
+
+func connectionAuthEnv(field, fallback string) string {
+	connections := obj(activeConnections["connections"])
+	api := obj(connections["api"])
+	auth := obj(api["auth"])
+	if value := str(auth[field]); value != "" { return value }
+	return fallback
+}
+
+func apiToken() string { return os.Getenv(connectionAuthEnv("bearer_token_env", "ACX_API_TOKEN")) }
+func apiKey() string { return os.Getenv(connectionAuthEnv("api_key_env", "ACX_API_KEY")) }
+
 func capabilityEnabled(name string) bool {
 	if !capabilityConfigLoaded { return true }
 	enabled, ok := capabilityConfig[name]
@@ -92,7 +115,7 @@ func authorizeCapability(name string) error {
 		if enabled, ok := rule["enabled"].(bool); ok && !enabled { return fmt.Errorf("capability disabled by rule %q", ruleID) }
 		if str(rule["effect"]) == "deny" { return fmt.Errorf("denied by rule %q", ruleID) }
 		constraints := obj(rule["constraints"])
-		if required, ok := constraints["require_authentication"].(bool); ok && required && os.Getenv("ACX_API_TOKEN") == "" && os.Getenv("ACX_API_KEY") == "" {
+		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" {
 			return fmt.Errorf("rule %q requires API authentication credentials", ruleID)
 		}
 		return nil
