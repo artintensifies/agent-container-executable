@@ -3,6 +3,7 @@ package nextjs
 import (
 	"fmt"
 	"os"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -53,6 +54,12 @@ func DetectBetterAuth(root string) (*BetterAuthIntegration, error) {
 	}
 	if integration.Issuer == "" {
 		return nil, fmt.Errorf("Better Auth MCP plugin was found in %s, but its public issuer could not be resolved; set BETTER_AUTH_URL or ACX_AUTH_ISSUER", authFile)
+	}
+	if err := validateOAuthURL("issuer", integration.Issuer); err != nil {
+		return nil, err
+	}
+	if err := validateOAuthURL("resource", integration.Resource); err != nil {
+		return nil, err
 	}
 	return integration, nil
 }
@@ -163,7 +170,7 @@ func findBetterAuthConfig(root string) (string, string, error) {
 			return err
 		}
 		source := string(raw)
-		if strings.Contains(source, "betterAuth") && strings.Contains(source, "mcp(") {
+		if strings.Contains(source, "betterAuth") && mcpCallPattern.MatchString(source) {
 			if foundPath != "" {
 				return fmt.Errorf("multiple Better Auth MCP configs found: %s and %s; keep one canonical auth config or configure ACX_AUTH_ISSUER and ACX_AUTH_RESOURCE explicitly", foundPath, path)
 			}
@@ -195,7 +202,7 @@ func readProjectEnv(root string) map[string]string {
 				continue
 			}
 			key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-			if key == "" {
+			if key == "" || value == "" {
 				continue
 			}
 			if _, exists := values[key]; exists {
@@ -357,4 +364,19 @@ func parseQuotedList(value string) []string {
 		}
 	}
 	return uniqueStrings(out)
+}
+
+func validateOAuthURL(label, value string) error {
+	parsed, err := url.Parse(value)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("invalid Better Auth OAuth %s URL %q", label, value)
+	}
+	if parsed.Scheme == "https" {
+		return nil
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if parsed.Scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1") {
+		return nil
+	}
+	return fmt.Errorf("Better Auth OAuth %s must use HTTPS; HTTP is allowed only for loopback development URLs", label)
 }
