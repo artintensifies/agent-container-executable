@@ -47,6 +47,20 @@ func Import(projectDir, specPath string) error {
 		}
 	}
 	if count == 0 { return fmt.Errorf("OpenAPI document contains no supported HTTP operations") }
+	existingEnabled := map[string]bool{}
+	capabilityPath := filepath.Join(projectDir, "capabilities.yaml")
+	if existingRaw, readErr := os.ReadFile(capabilityPath); readErr == nil {
+		var existing map[string]any
+		if err := yaml.Unmarshal(existingRaw, &existing); err != nil { return fmt.Errorf("parse existing capabilities.yaml: %w", err) }
+		if entries, ok := existing["capabilities"].([]any); ok {
+			for _, rawEntry := range entries {
+				entry, ok := rawEntry.(map[string]any); if !ok { continue }
+				name, _ := entry["name"].(string)
+				enabled, hasEnabled := entry["enabled"].(bool)
+				if name != "" && hasEnabled { existingEnabled[name] = enabled }
+			}
+		}
+	} else if !os.IsNotExist(readErr) { return fmt.Errorf("read existing capabilities.yaml: %w", readErr) }
 	capabilities := []any{}
 	for route, rawItem := range paths {
 		item, ok := rawItem.(map[string]any)
@@ -58,7 +72,9 @@ func Import(projectDir, specPath string) error {
 			name, _ := op["operationId"].(string)
 			if name == "" { name = strings.ToLower(method)+"_"+strings.Trim(route, "/"); name = strings.NewReplacer("/", "_", "{", "", "}", "").Replace(name) }
 			name = strings.NewReplacer(" ", "_", "-", "_", ".", "_").Replace(name)
-			capabilities = append(capabilities, map[string]any{"name":name, "method":strings.ToUpper(method), "path":route, "enabled":true, "description":op["summary"]})
+			enabled := true
+			if configured, ok := existingEnabled[name]; ok { enabled = configured }
+			capabilities = append(capabilities, map[string]any{"name":name, "method":strings.ToUpper(method), "path":route, "enabled":enabled, "description":op["summary"]})
 		}
 	}
 	normalized, err := json.MarshalIndent(document, "", "  ")
@@ -100,13 +116,19 @@ source = strings.Replace(source, `if len(servers) > 0 { baseURL = strings.TrimRi
 	agent := map[string]any{"version":"1.0", "name":title, "protocol":"mcp", "description":description}
 	agentRaw, err := yaml.Marshal(agent)
 	if err != nil { return fmt.Errorf("encode agent manifest: %w", err) }
-	if err := os.WriteFile(filepath.Join(projectDir, "agent.yaml"), agentRaw, 0644); err != nil { return fmt.Errorf("write agent manifest: %w", err) }
+	agentPath := filepath.Join(projectDir, "agent.yaml")
+	if _, statErr := os.Stat(agentPath); os.IsNotExist(statErr) {
+		if err := os.WriteFile(agentPath, agentRaw, 0644); err != nil { return fmt.Errorf("write agent manifest: %w", err) }
+	} else if statErr != nil { return fmt.Errorf("inspect agent manifest: %w", statErr) }
 	serverURL := ""
 	if servers, ok := document["servers"].([]any); ok && len(servers) > 0 { if server, ok := servers[0].(map[string]any); ok { serverURL, _ = server["url"].(string) } }
 	connection := map[string]any{"version":"1.0", "connections":map[string]any{"api":map[string]any{"type":"http", "base_url":serverURL, "auth":map[string]any{"bearer_token_env":"ACX_API_TOKEN", "api_key_env":"ACX_API_KEY"}}}}
 	connectionRaw, err := yaml.Marshal(connection)
 	if err != nil { return fmt.Errorf("encode connection manifest: %w", err) }
-	if err := os.WriteFile(filepath.Join(projectDir, "connections.yaml"), connectionRaw, 0644); err != nil { return fmt.Errorf("write connection manifest: %w", err) }
+	connectionPath := filepath.Join(projectDir, "connections.yaml")
+	if _, statErr := os.Stat(connectionPath); os.IsNotExist(statErr) {
+		if err := os.WriteFile(connectionPath, connectionRaw, 0644); err != nil { return fmt.Errorf("write connection manifest: %w", err) }
+	} else if statErr != nil { return fmt.Errorf("inspect connection manifest: %w", statErr) }
 	sort.Slice(capabilities, func(i, j int) bool {
 		left, _ := capabilities[i].(map[string]any)
 		right, _ := capabilities[j].(map[string]any)
