@@ -291,8 +291,8 @@ func detectBetterAuth(root string) bool {
 
 func detectBetterAuthMCP(root string) bool {
 	if !detectBetterAuth(root) { return false }
-	importRE := regexp.MustCompile(`(?m)from\\s*["']@better-auth/mcp["']`)
-	callRE := regexp.MustCompile(`\\bmcp\\s*\\(`)
+	importRE := regexp.MustCompile(`(?m)from\s*["']@better-auth/mcp["']`)
+	callRE := regexp.MustCompile(`\bmcp\s*\(`)
 	found := false
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil { return walkErr }
