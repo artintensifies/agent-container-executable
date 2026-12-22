@@ -262,7 +262,8 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	if issuer == "" { return fmt.Errorf("issuer required: pass --issuer https://your-app.com/api/auth or set BETTER_AUTH_URL") }
 	if err := validateOAuthURL(issuer, "issuer"); err != nil { return err }
 	if err := validateOAuthURL(resource, "resource"); err != nil { return err }
-	if len(scopes) == 0 { scopes = []string{"openid", "profile", "offline_access"} }
+	if len(scopes) == 0 { scopes = []string{"openid", "profile", "offline_access", "acx:execute"} }
+	if !containsScope(scopes, "acx:execute") { scopes = append(scopes, "acx:execute") }
 
 	connectionPath := filepath.Join(acxDir, "connections.yaml")
 	raw, err := os.ReadFile(connectionPath)
@@ -296,6 +297,8 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	fmt.Println("Implement sign-in and consent pages, then run 'acx dev'.")
 	return nil
 }
+
+func containsScope(scopes []string, target string) bool { for _, scope := range scopes { if scope == target { return true } }; return false }
 
 func validateOAuthURL(value, label string) error {
 	u, err := url.Parse(value)
