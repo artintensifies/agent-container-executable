@@ -76,7 +76,7 @@ func newAuthCommand() *cobra.Command {
 				return err
 			}
 			fmt.Printf("Configured Better Auth OAuth for ACX.\nIssuer: %s\nResource: %s\n", integration.Issuer, integration.Resource)
-			fmt.Println("Incoming OAuth bearer tokens will be forwarded to the upstream API; the API remains responsible for validating them.")
+			fmt.Println("ACX validates the OAuth token; the upstream API still enforces user permissions and required scopes.")
 			if strings.Contains(integration.Issuer, "localhost") || strings.Contains(integration.Issuer, "127.0.0.1") {
 				fmt.Println("Warning: remote MCP clients cannot reach a localhost OAuth issuer; use a public HTTPS BETTER_AUTH_URL.")
 			}
