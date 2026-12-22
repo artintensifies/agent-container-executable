@@ -148,7 +148,7 @@ func authorizeCapability(name, inboundAuthorization string) error {
 		if enabled, ok := rule["enabled"].(bool); ok && !enabled { return fmt.Errorf("capability disabled by rule %q", ruleID) }
 		if str(rule["effect"]) == "deny" { return fmt.Errorf("denied by rule %q", ruleID) }
 		constraints := obj(rule["constraints"])
-		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" && !strings.HasPrefix(inboundAuthorization, "Bearer ") {
+		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" && inboundBearerToken(inboundAuthorization) == "" {
 			return fmt.Errorf("rule %q requires API authentication credentials", ruleID)
 		}
 		return nil
@@ -223,8 +223,8 @@ func oauthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		authorization := strings.TrimSpace(r.Header.Get("Authorization"))
-		bearer := strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer "))
-		if !strings.HasPrefix(authorization, "Bearer ") || bearer == "" || validateOAuthBearer(bearer) != nil {
+		bearer := inboundBearerToken(authorization)
+		if bearer == "" || validateOAuthBearer(bearer) != nil {
 			metadataURL := oauthResourceMetadataURL(r)
 			challenge := fmt.Sprintf("Bearer resource_metadata=%q", metadataURL)
 			if scopes := oauthScopes(); len(scopes) > 0 {
@@ -239,6 +239,14 @@ func oauthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+func inboundBearerToken(header string) string {
+	parts := strings.SplitN(strings.TrimSpace(header), " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(parts[1])
 }
 
 func oauthResourceMetadataURL(r *http.Request) string {
