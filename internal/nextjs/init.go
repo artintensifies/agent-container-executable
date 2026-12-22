@@ -366,7 +366,7 @@ func containsScope(scopes []string, target string) bool { for _, scope := range 
 func ensureACXIdentitySecret(appRoot string) (string, error) {
 	path := filepath.Join(appRoot, ".env.local")
 	if value := strings.TrimSpace(os.Getenv("ACX_IDENTITY_SHARED_SECRET")); value != "" {
-		if err := ensureEnvValue(path, "ACX_IDENTITY_SHARED_SECRET", value, false); err != nil { return "", err }
+		if err := ensureEnvValue(path, "ACX_IDENTITY_SHARED_SECRET", value, true); err != nil { return "", err }
 		return value, nil
 	}
 	if raw, err := os.ReadFile(path); err == nil {
