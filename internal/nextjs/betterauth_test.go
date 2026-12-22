@@ -15,6 +15,9 @@ func TestDetectBetterAuthMCP(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "src", "lib"), 0755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(root, "app"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	authSource := `import { betterAuth } from "better-auth";
 import { jwt } from "better-auth/plugins";
 import { mcp } from "@better-auth/mcp";
@@ -51,7 +54,7 @@ export const auth = betterAuth({
 	if got.Issuer != "https://app.example.test/api/auth" {
 		t.Fatalf("issuer = %q", got.Issuer)
 	}
-	if got.Resource != "https://oauth-resource.example.test/mcp" {
+	if got.Resource != "https://app.example.test/api/acx/mcp" {
 		t.Fatalf("resource = %q", got.Resource)
 	}
 	wantScopes := []string{"openid", "profile", "app:read", "app:write"}
@@ -103,7 +106,7 @@ export const auth = betterAuth({
 		t.Fatalf("existing API connection was changed: %#v", api)
 	}
 	auth := document["auth"].(map[string]any)
-	if auth["provider"] != "better-auth" || auth["issuer"] != "https://app.example.test/api/auth" || auth["resource"] != "https://app.example.test/mcp" || auth["forward_bearer_token"] != true {
+	if auth["provider"] != "better-auth" || auth["issuer"] != "https://app.example.test/api/auth" || auth["resource"] != "https://app.example.test/api/acx/mcp" || auth["forward_bearer_token"] != true {
 		t.Fatalf("unexpected generated auth config: %#v", auth)
 	}
 	if !strings.Contains(string(raw), "app:read") {
