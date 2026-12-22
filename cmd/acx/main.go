@@ -56,9 +56,10 @@ func buildProject(projectPath, outputPath, targetOS, targetArch string) error {
 	if outputPath == "" {
 		absResolved, absErr := filepath.Abs(resolved)
 		if absErr != nil { return absErr }
-		projectRoot := absResolved
-		if filepath.Base(absResolved) == ".acx" { projectRoot = filepath.Dir(absResolved) }
-		outputPath = filepath.Join(filepath.Dir(projectRoot), filepath.Base(projectRoot)+".acx")
+		if filepath.Base(absResolved) == ".acx" {
+			projectRoot := filepath.Dir(absResolved)
+			outputPath = filepath.Join(filepath.Dir(projectRoot), filepath.Base(projectRoot)+".acx")
+		}
 	}
 	return packaging.Build(resolved, outputPath, targetOS, targetArch)
 }
@@ -94,7 +95,7 @@ func defaultBuildOutput(projectPath string) (string, error) {
 	if err != nil { return "", err }
 	absResolved, err := filepath.Abs(resolved)
 	if err != nil { return "", err }
-	projectRoot := absResolved
-	if filepath.Base(absResolved) == ".acx" { projectRoot = filepath.Dir(absResolved) }
+	if filepath.Base(absResolved) != ".acx" { return "", nil }
+	projectRoot := filepath.Dir(absResolved)
 	return filepath.Join(filepath.Dir(projectRoot), filepath.Base(projectRoot)+".acx"), nil
 }
