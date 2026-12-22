@@ -3,12 +3,31 @@ package openapi
 // policyRuntimeSource is appended to generated API containers. It enforces
 // the developer-authored YAML policy before an MCP tool call reaches the API.
 const policyRuntimeSource = `
+var capabilityConfig = map[string]bool{}
+var capabilityConfigLoaded bool
+
 var activePolicy = map[string]any{
 	"default": map[string]any{"enabled": true, "effect": "allow"},
 	"rules": []any{},
 }
 
 func init() {
+	capabilityRaw, capabilityErr := os.ReadFile("capabilities.yaml")
+	if capabilityErr == nil {
+		capabilityConfigLoaded = true
+		var parsedCapabilities map[string]any
+		if err := yaml.Unmarshal(capabilityRaw, &parsedCapabilities); err != nil { fatal(fmt.Errorf("parse capabilities.yaml: %w", err)) }
+		if str(parsedCapabilities["version"]) != "1.0" { fatal(fmt.Errorf("unsupported capabilities version %q", str(parsedCapabilities["version"]))) }
+		for _, rawCapability := range arr(parsedCapabilities["capabilities"]) {
+			capability := obj(rawCapability)
+			name := str(capability["name"])
+			if name == "" { fatal(fmt.Errorf("capability name is required")) }
+			enabled := true
+			if value, ok := capability["enabled"].(bool); ok { enabled = value }
+			capabilityConfig[name] = enabled
+		}
+	} else if !os.IsNotExist(capabilityErr) { fatal(fmt.Errorf("read capabilities.yaml: %w", capabilityErr)) }
+
 	raw, err := os.ReadFile("policies.yaml")
 	if err != nil {
 		if !os.IsNotExist(err) { fatal(fmt.Errorf("read policies.yaml: %w", err)) }
@@ -53,7 +72,14 @@ func policyMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func capabilityEnabled(name string) bool {
+	if !capabilityConfigLoaded { return true }
+	enabled, ok := capabilityConfig[name]
+	return ok && enabled
+}
+
 func authorizeCapability(name string) error {
+	if !capabilityEnabled(name) { return fmt.Errorf("capability %q is disabled in capabilities.yaml", name) }
 	defaults := obj(activePolicy["default"])
 	if enabled, ok := defaults["enabled"].(bool); ok && !enabled { return fmt.Errorf("capabilities are disabled by default policy") }
 	var selected *operation
