@@ -31,9 +31,9 @@ func Init(root string) error {
 	if err := verifyNextProject(root); err != nil { return err }
 
 	acxDir := filepath.Join(root, ".acx")
-	if _, err := os.Stat(filepath.Join(acxDir, "acx.toml")); err == nil {
-		return fmt.Errorf("ACX is already initialized in %s", acxDir)
-	}
+	if _, err := os.Stat(acxDir); err == nil {
+		return fmt.Errorf("ACX directory already exists: %s; refusing to overwrite it", acxDir)
+	} else if !os.IsNotExist(err) { return fmt.Errorf("inspect ACX directory: %w", err) }
 	if err := os.MkdirAll(acxDir, 0755); err != nil { return fmt.Errorf("create .acx directory: %w", err) }
 
 	name := filepath.Base(root)
