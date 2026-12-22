@@ -153,7 +153,7 @@ func execute(ctx context.Context,op operation,args map[string]any,inboundAuthori
 	req,err:=http.NewRequestWithContext(ctx,op.method,u.String(),body); if err!=nil{return "",err}
 	for k,values:=range headers { for _,v:=range values { req.Header.Add(k,v) } }
 	req.Header.Set("Accept","application/json")
-	if token:=os.Getenv("ACX_API_TOKEN"); token!="" { req.Header.Set("Authorization","Bearer "+token) }
+	if forwardBearerTokenEnabled() && strings.HasPrefix(inboundAuthorization,"Bearer ") { req.Header.Set("Authorization",inboundAuthorization) } else if token:=apiToken(); token!="" { req.Header.Set("Authorization","Bearer "+token) }
 	if key:=os.Getenv("ACX_API_KEY"); key!="" { req.Header.Set("X-API-Key",key) }
 	client:=&http.Client{Timeout:30*time.Second}
 	resp,err:=client.Do(req); if err!=nil{return "",err}; defer resp.Body.Close()
