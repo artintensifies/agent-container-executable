@@ -20,7 +20,7 @@ type AcxIdentityClaims = {
   exp: number;
 };
 
-export function verifyAcxIdentity(headers: Pick<Headers, "get">): AcxIdentity | null {
+export function hasAcxIdentityHeaders(headers: Pick<Headers, "get">): boolean {\n  return headers.get("x-acx-identity") !== null || headers.get("x-acx-signature") !== null;\n}\n\nexport function verifyAcxIdentity(headers: Pick<Headers, "get">): AcxIdentity | null {
   const payload = headers.get("x-acx-identity");
   const signature = headers.get("x-acx-signature");
   const secret = process.env.ACX_IDENTITY_SHARED_SECRET;
