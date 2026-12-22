@@ -148,7 +148,7 @@ func authorizeCapability(name, inboundAuthorization string) error {
 		if enabled, ok := rule["enabled"].(bool); ok && !enabled { return fmt.Errorf("capability disabled by rule %q", ruleID) }
 		if str(rule["effect"]) == "deny" { return fmt.Errorf("denied by rule %q", ruleID) }
 		constraints := obj(rule["constraints"])
-		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" && inboundBearerToken(inboundAuthorization) == "" {
+		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" && !(oauthEnabled() && inboundBearerToken(inboundAuthorization) != "") {
 			return fmt.Errorf("rule %q requires API authentication credentials", ruleID)
 		}
 		return nil
