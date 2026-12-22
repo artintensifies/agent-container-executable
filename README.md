@@ -132,9 +132,17 @@ fallback for clients that still require it.
   (`at+jwt`), issuer, audience, expiry, subject and authorized-party claim.
 - Every protected tool call requires `acx:execute`. Add `constraints.required_scopes` to a policy rule to require additional scopes for a specific tool. ACX returns an OAuth `insufficient_scope` challenge when
   the token lacks them.
-- The MCP bearer token is never forwarded to the upstream API. Upstream API
-  credentials remain separate and are supplied through configured environment
-  variables.
+- The MCP bearer token is never forwarded to the upstream API. ACX creates a
+  short-lived HMAC-signed identity assertion from verified token claims and
+  sends it as X-ACX-Identity and X-ACX-Signature. acx auth setup better-auth
+  generates src/lib/acx-auth.ts (or lib/acx-auth.ts) and stores a shared secret
+  in .env.local. The app's central API authentication helper must call
+  verifyAcxIdentity(headers) and use the returned user ID and scopes as the
+  authenticated principal, while continuing to enforce application-specific
+  membership and ownership rules. acx dev loads .env.local; production must
+  set the same ACX_IDENTITY_SHARED_SECRET on both ACX and the Next.js server.
+  The assertion expires after 30 seconds. Upstream service credentials can
+  still be configured separately when the API requires them.
 
 Example policy:
 
@@ -156,7 +164,5 @@ rules:
 A revoked access token remains usable until its expiry; revoking its refresh
 token prevents renewal but does not instantly invalidate an already-issued
 access token. Configure a short access-token lifetime for sensitive resources.
-Online grant introspection and a trusted per-user API execution bridge are
-separate follow-up work; the current static upstream API credential executes
-requests with the application's service identity, not the end user's session.
+Online grant introspection remains follow-up work: a revoked JWT remains valid until its expiry. The signed identity bridge also requires the app to integrate the generated verifier into its central API auth helper; ACX cannot infer app-specific authorization rules from OpenAPI.
 

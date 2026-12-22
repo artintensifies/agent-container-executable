@@ -1,6 +1,8 @@
 package nextjs
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -260,10 +262,23 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	if resource == "" { resource = os.Getenv("ACX_MCP_RESOURCE") }
 	if resource == "" { resource = "http://127.0.0.1:7000/mcp" }
 	if issuer == "" { return fmt.Errorf("issuer required: pass --issuer https://your-app.com/api/auth or set BETTER_AUTH_URL") }
+	issuer = normalizeBetterAuthIssuer(issuer)
 	if err := validateOAuthURL(issuer, "issuer"); err != nil { return err }
 	if err := validateOAuthURL(resource, "resource"); err != nil { return err }
 	if len(scopes) == 0 { scopes = []string{"openid", "profile", "offline_access", "acx:execute"} }
 	if !containsScope(scopes, "acx:execute") { scopes = append(scopes, "acx:execute") }
+
+	secret, err := ensureACXIdentitySecret(appRoot)
+	if err != nil { return err }
+	if err := ensureEnvValue(filepath.Join(appRoot, ".env.local"), "ACX_MCP_RESOURCE", resource, true); err != nil { return err }
+	helperDir := filepath.Join(appRoot, "lib")
+	if _, statErr := os.Stat(filepath.Join(appRoot, "src")); statErr == nil { helperDir = filepath.Join(appRoot, "src", "lib") }
+	if err := os.MkdirAll(helperDir, 0755); err != nil { return fmt.Errorf("create ACX auth helper directory: %w", err) }
+	helperPath := filepath.Join(helperDir, "acx-auth.ts")
+	if _, statErr := os.Stat(helperPath); os.IsNotExist(statErr) {
+		if err := os.WriteFile(helperPath, []byte(acxAuthHelperSource), 0644); err != nil { return fmt.Errorf("write ACX auth helper: %w", err) }
+	} else if statErr != nil { return fmt.Errorf("inspect ACX auth helper: %w", statErr) }
+	_ = secret
 
 	connectionPath := filepath.Join(acxDir, "connections.yaml")
 	raw, err := os.ReadFile(connectionPath)
@@ -311,6 +326,8 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 		"",
 		"Better Auth owns OAuth discovery, PKCE, authorization codes, token issuance and refresh. The page does not manually create or return a token; Claude receives the token through the OAuth token endpoint after authorization.",
 		"",
+		"CIMD is the recommended MCP client registration mechanism. If you must support older clients that still require Dynamic Client Registration, explicitly enable allowDynamicClientRegistration, allowUnauthenticatedClientRegistration and clientRegistrationDefaultApplicationType: infer on mcp(). Restrict default scopes and allowed resources; unauthenticated registration lets arbitrary internet clients register.",
+		"",
 		"ACX runtime:",
 		"- Issuer: %s",
 		"- MCP resource/audience: %s",
@@ -328,7 +345,11 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 		"      constraints:",
 		"        required_scopes: [account:read]",
 		"",
-		"Do not forward the MCP access token to the upstream API. Configure a separate API credential for upstream execution. The MCP token is issued for ACX, not the downstream API.",
+		"The CLI generated src/lib/acx-auth.ts (or lib/acx-auth.ts) and added ACX_IDENTITY_SHARED_SECRET plus ACX_MCP_RESOURCE to .env.local. In your central API authentication helper, call verifyAcxIdentity(await headers()) before session-cookie authentication. If it returns an identity, use its userId and scopes as the authenticated principal, then keep applying your application's normal membership, ownership and role checks. Do not trust X-ACX headers directly; only trust the generated verifier.",
+		"",
+		"ACX sends a short-lived HMAC-signed identity assertion to the API. It never forwards Claude's OAuth access token. acx dev loads .env.local automatically. In production, set the same ACX_IDENTITY_SHARED_SECRET on the ACX runtime and the Next.js server, and set ACX_MCP_RESOURCE on the Next.js server. Treat the shared secret as a server secret and never expose it to browser code.",
+		"",
+		"The API receives a signed ACX identity assertion, not the MCP bearer token. Existing API authentication code must explicitly verify the assertion through verifyAcxIdentity before treating it as a user. This is the app-side trust integration; ACX cannot infer application-specific ownership or business rules from OpenAPI alone.",
 	}, "\n"), resource, scopeArray, resource, scopeArray, issuer, resource, issuer+"/jwks")
 	setupPath := filepath.Join(appRoot, "ACX_BETTER_AUTH_SETUP.md")
 	if err := os.WriteFile(setupPath, []byte(setup), 0644); err != nil { return fmt.Errorf("write Better Auth setup guide: %w", err) }
@@ -343,7 +364,56 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	return nil
 }
 
+func normalizeBetterAuthIssuer(value string) string {
+	value = strings.TrimRight(strings.TrimSpace(value), "/")
+	u, err := url.Parse(value)
+	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") { return value }
+	u.Path = "/api/auth"
+	return strings.TrimRight(u.String(), "/")
+}
+
 func containsScope(scopes []string, target string) bool { for _, scope := range scopes { if scope == target { return true } }; return false }
+
+func ensureACXIdentitySecret(appRoot string) (string, error) {
+	path := filepath.Join(appRoot, ".env.local")
+	if value := strings.TrimSpace(os.Getenv("ACX_IDENTITY_SHARED_SECRET")); value != "" {
+		if err := ensureEnvValue(path, "ACX_IDENTITY_SHARED_SECRET", value, true); err != nil { return "", err }
+		return value, nil
+	}
+	if raw, err := os.ReadFile(path); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "ACX_IDENTITY_SHARED_SECRET=") {
+				value := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "ACX_IDENTITY_SHARED_SECRET=")), "\"'")
+				if value != "" { return value, nil }
+			}
+		}
+	} else if !os.IsNotExist(err) { return "", fmt.Errorf("read .env.local: %w", err) }
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil { return "", fmt.Errorf("generate ACX identity secret: %w", err) }
+	value := base64.RawURLEncoding.EncodeToString(secret)
+	if err := ensureEnvValue(path, "ACX_IDENTITY_SHARED_SECRET", value, false); err != nil { return "", err }
+	return value, nil
+}
+
+func ensureEnvValue(path, key, value string, replace bool) error {
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) { return fmt.Errorf("read %s: %w", path, err) }
+	lines := strings.Split(string(raw), "\n")
+	found := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, key+"=") {
+			found = true
+			if replace { lines[i] = key+"="+value }
+			break
+		}
+	}
+	if !found { lines = append(lines, key+"="+value) }
+	updated := strings.TrimRight(strings.Join(lines, "\n"), "\n")+"\n"
+	if err := os.WriteFile(path, []byte(updated), 0600); err != nil { return fmt.Errorf("write %s: %w", path, err) }
+	return nil
+}
 
 func validateOAuthURL(value, label string) error {
 	u, err := url.Parse(value)

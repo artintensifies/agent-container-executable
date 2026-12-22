@@ -129,7 +129,7 @@ func mcpHandler(w http.ResponseWriter,r *http.Request) {
 		writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"tools":tools}})
 	case "tools/call":
 		params:=obj(req["params"]); name:=str(params["name"]); args:=obj(params["arguments"])
-		for _,op:=range operations { if op.name==name { started:=time.Now(); incomingAuthorization:=r.Header.Get("Authorization"); log.Printf("ACX tool call started: name=%s method=%s path=%s bearer=%t",op.name,op.method,op.path,hasBearerHeader(incomingAuthorization)); result,callErr:=execute(r.Context(),op,args); log.Printf("ACX tool call completed: name=%s duration=%s error=%t",op.name,time.Since(started),callErr!=nil); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
+		for _,op:=range operations { if op.name==name { started:=time.Now(); incomingAuthorization:=r.Header.Get("Authorization"); identity:=identityFromContext(r.Context()); subject,clientID,tokenID:="","",""; if identity!=nil { subject,clientID,tokenID=identity.Subject,identity.ClientID,identity.TokenID }; log.Printf("ACX tool call started: name=%s method=%s path=%s bearer=%t subject=%s client_id=%s token_id=%s",op.name,op.method,op.path,hasBearerHeader(incomingAuthorization),subject,clientID,tokenID); result,callErr:=execute(r.Context(),op,args); log.Printf("ACX tool call completed: name=%s duration=%s error=%t",op.name,time.Since(started),callErr!=nil); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
 		writeJSON(w,200,rpcError(id,-32602,"Unknown tool: "+name))
 	default:
 		writeJSON(w,200,rpcError(id,-32601,"Method not found"))
@@ -170,6 +170,7 @@ func execute(ctx context.Context,op operation,args map[string]any)(string,error)
 	req.Header.Set("Accept","application/json")
 	if token:=apiToken(); token!="" { req.Header.Set("Authorization","Bearer "+token) }
 	if key:=apiKey(); key!="" { req.Header.Set("X-API-Key",key) }
+	if identity:=identityFromContext(ctx); identity!=nil { if err:=applyIdentityAssertion(req,identity); err!=nil { return "",err } }
 	client:=&http.Client{Timeout:30*time.Second}
 	started:=time.Now()
 	resp,err:=client.Do(req); if err!=nil{return "",err}; defer resp.Body.Close()

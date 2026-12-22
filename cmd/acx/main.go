@@ -31,9 +31,30 @@ func main() {
 		&cobra.Command{Use: "inspect [file]", Short: "Inspect an ACX container", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return packaging.Inspect(args[0]) }},
 		&cobra.Command{Use: "run [file]", Short: "Run an ACX application directly", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return acxruntime.Run(args[0]) }},
 		newServeCommand(version),
-		&cobra.Command{Use: "dev", Short: "Build and run the current ACX project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { output, err := defaultBuildOutput("."); if err != nil { return err }; if err := buildProject(".", output, runtime.GOOS, runtime.GOARCH); err != nil { return err }; return acxruntime.Run(output) }},
+		&cobra.Command{Use: "dev", Short: "Build and run the current ACX project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { if err := loadProjectEnv(); err != nil { return err }; output, err := defaultBuildOutput("."); if err != nil { return err }; if err := buildProject(".", output, runtime.GOOS, runtime.GOARCH); err != nil { return err }; return acxruntime.Run(output) }},
 	)
 	if err := root.Execute(); err != nil { fmt.Fprintln(os.Stderr, "Error:", err); os.Exit(1) }
+}
+
+func loadProjectEnv() error {
+	path := ".env.local"
+	if _, err := os.Stat(filepath.Join(".", "acx.toml")); err == nil { path = filepath.Join("..", ".env.local") }
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) { return nil }
+	if err != nil { return fmt.Errorf("read project environment: %w", err) }
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") { continue }
+		key, value, ok := strings.Cut(line, "=")
+		if !ok { continue }
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if key == "" || os.Getenv(key) != "" { continue }
+		if len(value) >= 2 && ((value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'')) {
+			value = value[1:len(value)-1]
+		}
+		_ = os.Setenv(key, value)
+	}
+	return nil
 }
 
 func newBuildCommand() *cobra.Command {
