@@ -95,7 +95,7 @@ source = strings.Replace(source, `if len(servers) > 0 { baseURL = strings.TrimRi
 		if baseURL == "" { baseURL = connectionBaseURL() }`, 1)
 	source = strings.Replace(source, `if token:=os.Getenv("ACX_API_TOKEN"); token!=""`, `if token:=apiToken(); token!=""`, 1)
 	source = strings.Replace(source, `if key:=os.Getenv("ACX_API_KEY"); key!=""`, `if key:=apiKey(); key!=""`, 1)
-	source += "\n" + policyRuntimeSource
+	source += "\n" + policyRuntimeSource + "\n" + authRuntimeSource
 	if err := os.WriteFile(entry, []byte(source), 0644); err != nil {
 		return fmt.Errorf("write API runtime entry point: %w", err)
 	}
