@@ -127,11 +127,10 @@ fallback for clients that still require it.
 ### ACX authentication boundary
 
 - `initialize`, `ping`, and `tools/list` are public bootstrap operations.
-- `tools/call` requires a valid OAuth access token.
+- `tools/call` requires a valid OAuth access token containing `acx:execute`.
 - ACX verifies the JWT signature against Better Auth's JWKS, token type
   (`at+jwt`), issuer, audience, expiry, subject and authorized-party claim.
-- Add `constraints.required_scopes` to a policy rule to require specific
-  scopes for a tool. ACX returns an OAuth `insufficient_scope` challenge when
+- Every protected tool call requires `acx:execute`. Add `constraints.required_scopes` to a policy rule to require additional scopes for a specific tool. ACX returns an OAuth `insufficient_scope` challenge when
   the token lacks them.
 - The MCP bearer token is never forwarded to the upstream API. Upstream API
   credentials remain separate and are supplied through configured environment
