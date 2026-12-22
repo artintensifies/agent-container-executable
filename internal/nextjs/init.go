@@ -17,14 +17,6 @@ var (
 	pagesMethodRE = regexp.MustCompile(`(?im)(?:req|request)\.method\s*(?:===|==)\s*["'](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)["']|case\s+["'](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)["']`)
 )
 
-type operation struct {
-	OperationID string         `json:"operationId"`
-	Summary     string         `json:"summary"`
-	Parameters  []any          `json:"parameters,omitempty"`
-	RequestBody map[string]any `json:"requestBody,omitempty"`
-	Extensions  map[string]any `json:"x-acx-discovery,omitempty"`
-}
-
 func Init(root string) error {
 	root, err := filepath.Abs(root)
 	if err != nil { return err }
@@ -207,6 +199,14 @@ func routePath(rel, kind string) string {
 	if kind == "pages" && (rel == "index" || strings.HasSuffix(rel, "/index")) { rel = strings.TrimSuffix(rel, "index"); rel = strings.TrimSuffix(rel, "/") }
 	if kind == "pages" && rel == "index" { rel = "" }
 	parts := strings.Split(rel, "/")
+	if kind == "app" {
+		filtered := make([]string, 0, len(parts))
+		for _, part := range parts {
+			if part == "" || (strings.HasPrefix(part, "(") && strings.HasSuffix(part, ")")) || strings.HasPrefix(part, "@") { continue }
+			filtered = append(filtered, part)
+		}
+		parts = filtered
+	}
 	for i, part := range parts {
 		if strings.HasPrefix(part, "[[...") && strings.HasSuffix(part, "]]") { parts[i] = "{" + strings.TrimSuffix(strings.TrimPrefix(part, "[[..."), "]]") + "}" 
 		} else if strings.HasPrefix(part, "[...") && strings.HasSuffix(part, "]") { parts[i] = "{" + strings.TrimSuffix(strings.TrimPrefix(part, "[..."), "]") + "}"
