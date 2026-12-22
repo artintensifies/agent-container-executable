@@ -17,7 +17,7 @@ func TestInitGeneratesOpenAPIAndPolicy(t *testing.T) {
 
 	if err := Init(root); err != nil { t.Fatal(err) }
 	acxDir := filepath.Join(root, ".acx")
-	for _, rel := range []string{"acx.toml", "acx.openapi.json", "openapi.generated.json", "policies.yaml", "go.mod", "client/capabilities/main.go"} {
+	for _, rel := range []string{"acx.toml", "acx.openapi.json", "openapi.generated.json", "agent.yaml", "connections.yaml", "capabilities.yaml", "policies.yaml", "go.mod", "client/capabilities/main.go"} {
 		if _, err := os.Stat(filepath.Join(acxDir, rel)); err != nil { t.Errorf("expected generated file %s: %v", rel, err) }
 	}
 	policy, err := os.ReadFile(filepath.Join(acxDir, "policies.yaml"))
