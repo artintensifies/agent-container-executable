@@ -66,6 +66,21 @@ func Init(root string) error {
 		_ = os.RemoveAll(acxDir)
 		return err
 	}
+
+	betterAuth, authErr := ConfigureBetterAuth(root, acxDir)
+	if authErr != nil {
+		_ = os.RemoveAll(acxDir)
+		return authErr
+	}
+	if betterAuth != nil {
+		fmt.Printf("Detected Better Auth MCP provider: %s\\n", betterAuth.AuthFile)
+		fmt.Printf("OAuth issuer: %s\\n", betterAuth.Issuer)
+		fmt.Printf("OAuth resource: %s\\n", betterAuth.Resource)
+		fmt.Println("Configured ACX to request OAuth bearer tokens and forward them to the API.")
+		if strings.Contains(betterAuth.Issuer, "localhost") || strings.Contains(betterAuth.Issuer, "127.0.0.1") {
+			fmt.Println("Warning: remote MCP clients cannot reach a localhost OAuth issuer; use a public HTTPS BETTER_AUTH_URL.")
+		}
+	}
 	policies := `version: "1.0"
 
 # Capabilities are registered by default. Rules control execution.
