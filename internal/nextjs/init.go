@@ -345,7 +345,7 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 		"      constraints:",
 		"        required_scopes: [account:read]",
 		"",
-		"The CLI generated src/lib/acx-auth.ts (or lib/acx-auth.ts) and added ACX_IDENTITY_SHARED_SECRET plus ACX_MCP_RESOURCE to .env.local. In your central API authentication helper, call verifyAcxIdentity(await headers()) before session-cookie authentication. If it returns an identity, use its userId and scopes as the authenticated principal, then keep applying your application's normal membership, ownership and role checks. Do not trust X-ACX headers directly; only trust the generated verifier.",
+		"The CLI generated src/lib/acx-auth.ts (or lib/acx-auth.ts) and added ACX_IDENTITY_SHARED_SECRET plus ACX_MCP_RESOURCE to .env.local. In your central API authentication helper, check hasAcxIdentityHeaders(headers()) before session-cookie authentication. If assertion headers are present, call verifyAcxIdentity(headers()); reject the request if verification returns null, and never fall back to a browser session. If valid, use its userId and scopes as the authenticated principal, then keep applying your application's normal membership, ownership and role checks. Do not trust X-ACX headers directly; only trust the generated verifier.",
 		"",
 		"ACX sends a short-lived HMAC-signed identity assertion to the API. It never forwards Claude's OAuth access token. acx dev loads .env.local automatically. In production, set the same ACX_IDENTITY_SHARED_SECRET on the ACX runtime and the Next.js server, and set ACX_MCP_RESOURCE on the Next.js server. Treat the shared secret as a server secret and never expose it to browser code.",
 		"",
