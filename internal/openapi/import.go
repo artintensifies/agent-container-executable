@@ -71,6 +71,7 @@ func Import(projectDir, specPath string) error {
 	source := strings.Replace(runtimeSource, "\t\"time\"\n)", "\t\"time\"\n\n\t\"gopkg.in/yaml.v3\"\n)", 1)
 	source = strings.Replace(source, "mux.HandleFunc(\"/mcp\", mcpHandler)", "mux.HandleFunc(\"/mcp\", policyMiddleware(mcpHandler))", 1)
 	source = strings.Replace(source, "for _,op:=range operations { tools=append(tools,toolDefinition(op)) }", "for _,op:=range operations { if capabilityEnabled(op.name) { tools=append(tools,toolDefinition(op)) } }", 1)
+	source = strings.Replace(source, `if len(servers) > 0 { baseURL = strings.TrimRight(str(obj(servers[0])["url"]), "/") }`, "if len(servers) > 0 { baseURL = strings.TrimRight(str(obj(servers[0])[\\\"url\\\"]), \\"/\\") }\\n\\t\\tif baseURL == \\"\\" { baseURL = connectionBaseURL() }", 1)
 	source = strings.Replace(source, `if token:=os.Getenv("ACX_API_TOKEN"); token!=""`, `if token:=apiToken(); token!=""`, 1)
 	source = strings.Replace(source, `if key:=os.Getenv("ACX_API_KEY"); key!=""`, `if key:=apiKey(); key!=""`, 1)
 	source += "\n" + policyRuntimeSource
