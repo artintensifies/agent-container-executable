@@ -151,6 +151,7 @@ func generateOpenAPI(root string) (map[string]any, int, error) {
 				op := map[string]any{
 					"operationId": operationName(method, route),
 					"summary": fmt.Sprintf("Next.js %s %s", method, route),
+					"responses": map[string]any{"200": map[string]any{"description": "Response schema not inferred by static discovery", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": true, "x-acx-schema-confidence": "unknown"}}}}},
 					"x-acx-discovery": map[string]any{"source": filepath.ToSlash(rel), "method": "static-analysis", "confidence": "inferred"},
 				}
 				params := pathParameters(route)
