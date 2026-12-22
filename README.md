@@ -96,50 +96,67 @@ Next.js discovery is static and intentionally conservative. It does not execute 
     go build ./cmd/acx
 
 
-## Better Auth OAuth forwarding
+## Better Auth MCP OAuth
 
-When `acx nextjs` detects a Next.js project that already registers Better Auth's
-`mcp()` plugin from `@better-auth/mcp`, it reports the integration but does not
-enable token forwarding automatically.
+ACX is the MCP protected resource server. The developer's existing Better Auth
+instance is the OAuth authorization server. Claude discovers OAuth from the ACX
+endpoint, opens the developer's sign-in and consent pages, obtains a
+resource-bound access token, and presents it to ACX.
 
-For an existing ACX project, run:
+After `acx nextjs`, configure the integration:
 
 ```powershell
-acx auth setup better-auth
+acx auth setup better-auth --issuer https://your-app.com/api/auth --resource https://mcp.your-app.com/mcp
 ```
 
-This command requires the Better Auth MCP plugin to already be configured in the
-Next.js application. It updates only the ACX connection setting and regenerates
-the embedded runtime; it does not alter the application's authentication
-configuration or database.
+The issuer may also be supplied through `BETTER_AUTH_URL`; the public MCP
+resource may be supplied through `ACX_MCP_RESOURCE`. For local development,
+the resource defaults to `http://127.0.0.1:7000/mcp`. Use the final public HTTPS
+MCP URL in production. The command writes the issuer, audience and JWKS URL to
+`connections.yaml`, regenerates the runtime, and creates
+`ACX_BETTER_AUTH_SETUP.md` with the application-side setup instructions.
 
-**Security requirement:** use this forwarding mode only when the upstream API
-intentionally accepts the same resource-bound OAuth token issued for the MCP
-resource. Better Auth binds MCP access tokens to their configured resource
-(audience). A separate downstream API must receive a token for its own audience;
-use a supported OAuth token-exchange flow for that architecture instead.
+The Better Auth instance must use `@better-auth/mcp` with the exact same
+`resource` URL, the `jwt()` plugin, and developer-owned `/sign-in` and
+`/consent` pages. Better Auth owns OAuth discovery, PKCE, authorization codes,
+token issuance and refresh. Do not implement a custom token endpoint. For
+current MCP clients, use Better Auth's recommended `@better-auth/cimd`
+integration; enable Dynamic Client Registration only as a compatibility
+fallback for clients that still require it.
 
-This does not convert OAuth access tokens into Better Auth browser sessions. API
-routes protected only by session cookies must be updated to accept and validate
-OAuth bearer tokens. Routes that already validate the same MCP resource token
-work without further changes.
+### ACX authentication boundary
 
-ACX never stores or logs the incoming access token. It is forwarded per request
-only when `forward_incoming_bearer: true` is set. Explicit upstream
-`ACX_API_TOKEN` credentials remain available as a fallback. Tool calls may
-supply additional non-sensitive request headers through a `headers` object;
-authorization, cookies, host, and transport headers cannot be overridden.
+- `initialize`, `ping`, and `tools/list` are public bootstrap operations.
+- `tools/call` requires a valid OAuth access token containing `acx:execute`.
+- ACX verifies the JWT signature against Better Auth's JWKS, token type
+  (`at+jwt`), issuer, audience, expiry, subject and authorized-party claim.
+- Every protected tool call requires `acx:execute`. Add `constraints.required_scopes` to a policy rule to require additional scopes for a specific tool. ACX returns an OAuth `insufficient_scope` challenge when
+  the token lacks them.
+- The MCP bearer token is never forwarded to the upstream API. Upstream API
+  credentials remain separate and are supplied through configured environment
+  variables.
 
-For example, an API that requires an organization context can receive it as:
+Example policy:
 
-```json
-{
-  "headers": {
-    "x-lazuli-organization-id": "YOUR_ORGANIZATION_ID"
-  }
-}
+```yaml
+version: "1.0"
+default:
+  enabled: true
+  effect: allow
+rules:
+  - id: account-read
+    effect: allow
+    capabilities:
+      names: [get_account]
+    constraints:
+      required_scopes: [account:read]
 ```
 
-The ACX development runtime logs tool names, upstream methods, paths, status
-codes, durations, and whether a bearer credential was present. It never logs
-credential values.
+**Current limitation:** ACX verifies signed access tokens locally through JWKS.
+A revoked access token remains usable until its expiry; revoking its refresh
+token prevents renewal but does not instantly invalidate an already-issued
+access token. Configure a short access-token lifetime for sensitive resources.
+Online grant introspection and a trusted per-user API execution bridge are
+separate follow-up work; the current static upstream API credential executes
+requests with the application's service identity, not the end user's session.
+

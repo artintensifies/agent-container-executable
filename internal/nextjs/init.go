@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -68,9 +69,9 @@ func Init(root string) error {
 		return err
 	}
 	if detectBetterAuthMCP(root) {
-		fmt.Println("Detected Better Auth MCP. Use 'acx auth setup better-auth' only when the upstream API accepts the same resource-bound OAuth token; otherwise use OAuth token exchange.")
+		fmt.Println("Detected Better Auth MCP. Configure ACX resource verification with 'acx auth setup better-auth --issuer <issuer> --resource <public-mcp-url>'.")
 	} else if detectBetterAuth(root) {
-		fmt.Println("Better Auth detected, but its MCP OAuth plugin was not found. Agent OAuth forwarding is not enabled.")
+		fmt.Println("Better Auth detected, but @better-auth/mcp is not configured. Run acx auth setup better-auth to generate the required OAuth integration guide.")
 	}
 	policies := `version: "1.0"
 
@@ -246,33 +247,110 @@ func operationName(method, route string) string {
 // SetupBetterAuth enables pass-through of the OAuth bearer token supplied by an
 // MCP client. The upstream Better Auth-protected API remains responsible for
 // validating the token, its audience, scopes, and user permissions.
-func SetupBetterAuth(root string) error {
+func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	abs, err := filepath.Abs(root)
 	if err != nil { return err }
-	acxDir := abs
-	appRoot := abs
+	acxDir, appRoot := abs, abs
 	if filepath.Base(abs) != ".acx" {
-		if _, statErr := os.Stat(filepath.Join(abs, "acx.toml")); statErr == nil {
-			appRoot = filepath.Dir(abs)
-		} else {
-			acxDir = filepath.Join(abs, ".acx")
-		}
-	} else {
-		appRoot = filepath.Dir(abs)
-	}
-	if _, err := os.Stat(filepath.Join(acxDir, "acx.toml")); err != nil {
-		return fmt.Errorf("ACX project not found; run this command from the Next.js project root or its .acx directory")
-	}
-	if !detectBetterAuthMCP(appRoot) {
-		return fmt.Errorf("Better Auth MCP plugin configuration was not detected; expected an auth configuration importing @better-auth/mcp and registering mcp({...})")
-	}
-	if err := setIncomingBearerForwarding(acxDir); err != nil { return err }
+		if _, statErr := os.Stat(filepath.Join(abs, "acx.toml")); statErr == nil { appRoot = filepath.Dir(abs) } else { acxDir = filepath.Join(abs, ".acx") }
+	} else { appRoot = filepath.Dir(abs) }
+	if _, err := os.Stat(filepath.Join(acxDir, "acx.toml")); err != nil { return fmt.Errorf("ACX project not found; run 'acx nextjs' first") }
+	if !detectBetterAuth(appRoot) { return fmt.Errorf("Better Auth package not detected; install better-auth in the Next.js application first") }
+	if issuer == "" { issuer = strings.TrimRight(os.Getenv("BETTER_AUTH_URL"), "/") }
+	if resource == "" { resource = os.Getenv("ACX_MCP_RESOURCE") }
+	if resource == "" { resource = "http://127.0.0.1:7000/mcp" }
+	if issuer == "" { return fmt.Errorf("issuer required: pass --issuer https://your-app.com/api/auth or set BETTER_AUTH_URL") }
+	if err := validateOAuthURL(issuer, "issuer"); err != nil { return err }
+	if err := validateOAuthURL(resource, "resource"); err != nil { return err }
+	if len(scopes) == 0 { scopes = []string{"openid", "profile", "offline_access", "acx:execute"} }
+	if !containsScope(scopes, "acx:execute") { scopes = append(scopes, "acx:execute") }
+
+	connectionPath := filepath.Join(acxDir, "connections.yaml")
+	raw, err := os.ReadFile(connectionPath)
+	if err != nil { return fmt.Errorf("read ACX connections.yaml: %w", err) }
+	var document map[string]any
+	if err := yaml.Unmarshal(raw, &document); err != nil { return fmt.Errorf("parse ACX connections.yaml: %w", err) }
+	connections, _ := document["connections"].(map[string]any)
+	if connections == nil { connections = map[string]any{}; document["connections"] = connections }
+	api, _ := connections["api"].(map[string]any)
+	if api == nil { api = map[string]any{}; connections["api"] = api }
+	auth, _ := api["auth"].(map[string]any)
+	if auth == nil { auth = map[string]any{}; api["auth"] = auth }
+	auth["issuer"], auth["audience"], auth["jwks_url"], auth["scopes"] = issuer, resource, issuer+"/jwks", scopes
+	auth["forward_incoming_bearer"] = false
+	updated, err := yaml.Marshal(document)
+	if err != nil { return fmt.Errorf("encode ACX connections.yaml: %w", err) }
+	if err := os.WriteFile(connectionPath, updated, 0644); err != nil { return fmt.Errorf("write ACX connections.yaml: %w", err) }
+
+	quotedScopes := make([]string, len(scopes))
+	for i, scope := range scopes { quotedScopes[i] = fmt.Sprintf("%q", scope) }
+	scopeArray := "[" + strings.Join(quotedScopes, ", ") + "]"
+	setup := fmt.Sprintf(strings.Join([]string{
+		"ACX + Better Auth integration",
+		"",
+		"ACX is the MCP protected resource server. Better Auth is the OAuth authorization server.",
+		"",
+		"Install @better-auth/mcp and @better-auth/cimd in the Next.js application.",
+		"",
+		"Add these imports to your existing Better Auth configuration:",
+		"  import { jwt } from \"better-auth/plugins\";",
+		"  import { mcp } from \"@better-auth/mcp\";",
+		"  import { cimd } from \"@better-auth/cimd\";",
+		"  import { fetchClientMetadataResource } from \"@better-auth/cimd/node\";",
+		"",
+		"Register these plugins in the existing plugins array:",
+		"  jwt({ disableSettingJwtHeader: true }),",
+		"  mcp({ loginPage: \"/sign-in\", consentPage: \"/consent\", resource: %q, scopes: %s, resources: [{ identifier: %q, name: \"ACX MCP\", allowedScopes: %s }] }),",
+		"  cimd({ fetchClientMetadataResource, metadataProfile: \"mcp-2026-07-28\" }),",
+		"",
+		"At the Better Auth root config set disabledPaths: [\"/token\"]. Keep your existing database adapter and plugins. The resource must exactly match ACX's audience. For Prisma-backed OAuth provider schemas, run npx auth migrate or generate and apply the generated schema with your migration tool.",
+		"",
+		"Developer-owned pages:",
+		"- /sign-in: authenticate the human user.",
+		"- /consent: display the AI client and requested scopes; let the user approve or deny.",
+		"",
+		"Better Auth owns OAuth discovery, PKCE, authorization codes, token issuance and refresh. The page does not manually create or return a token; Claude receives the token through the OAuth token endpoint after authorization.",
+		"",
+		"ACX runtime:",
+		"- Issuer: %s",
+		"- MCP resource/audience: %s",
+		"- JWKS: %s",
+		"- Every protected tool call requires acx:execute.",
+		"",
+		"ACX verifies JWT signature, typ=at+jwt, issuer, audience, expiry, subject and authorized-party claim. initialize, ping and tools/list are public bootstrap operations; tools/call requires a valid access token.",
+		"",
+		"Per-tool scope policy example:",
+		"  rules:",
+		"    - id: account-read",
+		"      effect: allow",
+		"      capabilities:",
+		"        names: [get_account]",
+		"      constraints:",
+		"        required_scopes: [account:read]",
+		"",
+		"Do not forward the MCP access token to the upstream API. Configure a separate API credential for upstream execution. The MCP token is issued for ACX, not the downstream API.",
+	}, "\n"), resource, scopeArray, resource, scopeArray, issuer, resource, issuer+"/jwks")
+	setupPath := filepath.Join(appRoot, "ACX_BETTER_AUTH_SETUP.md")
+	if err := os.WriteFile(setupPath, []byte(setup), 0644); err != nil { return fmt.Errorf("write Better Auth setup guide: %w", err) }
 	specPath := filepath.Join(acxDir, "acx.openapi.json")
 	if _, err := os.Stat(specPath); err != nil { return fmt.Errorf("ACX OpenAPI document not found: %w", err) }
 	if err := openapi.Import(acxDir, specPath); err != nil { return err }
-	fmt.Println("Better Auth OAuth bearer forwarding enabled.")
-	fmt.Println("WARNING: the upstream API must intentionally accept the same resource-bound token issued for this MCP resource.")
-	fmt.Println("ACX forwards the token per request; it does not store it. Use OAuth token exchange when the downstream API has a different audience.")
+	if detectBetterAuthMCP(appRoot) { fmt.Println("Existing Better Auth MCP plugin detected.") } else { fmt.Println("Better Auth detected. Follow the generated guide to add @better-auth/mcp and its OAuth configuration.") }
+	fmt.Println("Better Auth OAuth resource verification configured.")
+	fmt.Printf("Issuer: %s\nMCP resource: %s\n", issuer, resource)
+	fmt.Printf("Generated developer setup guide: %s\n", setupPath)
+	fmt.Println("Implement sign-in and consent pages, then run 'acx dev'.")
+	return nil
+}
+
+func containsScope(scopes []string, target string) bool { for _, scope := range scopes { if scope == target { return true } }; return false }
+
+func validateOAuthURL(value, label string) error {
+	u, err := url.Parse(value)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
+		return fmt.Errorf("%s must be HTTPS (HTTP is allowed only for localhost)", label)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" { return fmt.Errorf("%s must not contain credentials, query or fragment", label) }
 	return nil
 }
 

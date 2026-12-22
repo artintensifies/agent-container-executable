@@ -25,7 +25,7 @@ func TestInitGeneratesOpenAPIAndPolicy(t *testing.T) {
 	if !strings.Contains(string(policy), "protect-delete") { t.Fatal("default destructive-operation policy missing") }
 	runtimeSource, err := os.ReadFile(filepath.Join(acxDir, "client", "capabilities", "main.go"))
 	if err != nil { t.Fatal(err) }
-	if !strings.Contains(string(runtimeSource), "policyMiddleware(mcpHandler)") { t.Fatal("generated runtime does not enforce policies") }
+	if !strings.Contains(string(runtimeSource), "authMiddleware(policyMiddleware(mcpHandler))") { t.Fatal("generated runtime does not enforce policies") }
 }
 
 func TestInitPrefersExistingOpenAPI(t *testing.T) {
@@ -61,12 +61,12 @@ export const auth = betterAuth({ plugins: [mcp({ resource: "https://api.example.
 	}
 	runtimeSource, err := os.ReadFile(filepath.Join(root, ".acx", "client", "capabilities", "main.go"))
 	if err != nil { t.Fatal(err) }
-	for _, expected := range []string{"incomingAuthorization", "forwardIncomingBearer()", "safeCustomHeader", "ACX tool call started"} {
+	for _, expected := range []string{"incomingAuthorization", "verifyBetterAuthToken", "oauthMetadataHandler", "safeCustomHeader", "ACX tool call started"} {
 		if !strings.Contains(string(runtimeSource), expected) { t.Errorf("generated runtime missing %q", expected) }
 	}
 }
 
-func TestSetupBetterAuthEnablesForwardingForExistingProject(t *testing.T) {
+func TestSetupBetterAuthConfiguresOAuthResourceForExistingProject(t *testing.T) {
 	root := t.TempDir()
 	pkg := `{"dependencies":{"next":"16.0.0","better-auth":"1.4.0","@better-auth/mcp":"1.4.0"}}`
 	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(pkg), 0644); err != nil { t.Fatal(err) }
@@ -80,8 +80,11 @@ func TestSetupBetterAuthEnablesForwardingForExistingProject(t *testing.T) {
 export const auth = betterAuth({ plugins: [mcp({ resource: "https://api.example.com/mcp" })] });`
 	if err := os.WriteFile(authFile, []byte(authSource), 0644); err != nil { t.Fatal(err) }
 
-	if err := SetupBetterAuth(root); err != nil { t.Fatal(err) }
+	if err := SetupBetterAuth(root, "https://auth.example.com/api/auth", "https://api.example.com/mcp", []string{"openid", "profile"}); err != nil { t.Fatal(err) }
 	connections, err := os.ReadFile(filepath.Join(root, ".acx", "connections.yaml"))
 	if err != nil { t.Fatal(err) }
-	if !strings.Contains(string(connections), "forward_incoming_bearer: true") { t.Fatalf("bearer forwarding not enabled: %s", connections) }
+	for _, expected := range []string{"issuer: https://auth.example.com/api/auth", "audience: https://api.example.com/mcp", "jwks_url: https://auth.example.com/api/auth/jwks", "forward_incoming_bearer: false", "acx:execute"} {
+		if !strings.Contains(string(connections), expected) { t.Errorf("OAuth resource configuration missing %q: %s", expected, connections) }
+	}
+	if _, err := os.Stat(filepath.Join(root, "ACX_BETTER_AUTH_SETUP.md")); err != nil { t.Fatal("expected generated Better Auth setup guide:", err) }
 }
