@@ -270,8 +270,9 @@ func SetupBetterAuth(root string) error {
 	specPath := filepath.Join(acxDir, "acx.openapi.json")
 	if _, err := os.Stat(specPath); err != nil { return fmt.Errorf("ACX OpenAPI document not found: %w", err) }
 	if err := openapi.Import(acxDir, specPath); err != nil { return err }
-	fmt.Println("Better Auth OAuth forwarding enabled.")
-	fmt.Println("ACX will forward the MCP client's Bearer token to the configured API; Better Auth remains responsible for validating it.")
+	fmt.Println("Better Auth OAuth bearer forwarding enabled.")
+	fmt.Println("WARNING: the upstream API must intentionally accept the same resource-bound token issued for this MCP resource.")
+	fmt.Println("ACX forwards the token per request; it does not store it. Use OAuth token exchange when the downstream API has a different audience.")
 	return nil
 }
 
