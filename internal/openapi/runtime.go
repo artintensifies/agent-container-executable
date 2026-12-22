@@ -50,7 +50,9 @@ func main() {
 		if len(operations)==0 { writeJSON(w, 503, map[string]any{"status":"not_ready"}); return }
 		writeJSON(w, 200, map[string]any{"status":"ready","tools":len(operations)})
 	})
-	mux.HandleFunc("/mcp", mcpHandler)
+	mux.HandleFunc("/.well-known/oauth-protected-resource", oauthResourceMetadataHandler)
+	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", oauthResourceMetadataHandler)
+	mux.HandleFunc("/mcp", oauthMiddleware(policyMiddleware(mcpHandler)))
 	addr := os.Getenv("ACX_LISTEN_ADDR")
 	if addr == "" { addr = "127.0.0.1:7000" }
 	fmt.Printf("ACX API container ready: %s\n", addr)
@@ -127,14 +129,14 @@ func mcpHandler(w http.ResponseWriter,r *http.Request) {
 		writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"tools":tools}})
 	case "tools/call":
 		params:=obj(req["params"]); name:=str(params["name"]); args:=obj(params["arguments"])
-		for _,op:=range operations { if op.name==name { result,callErr:=execute(r.Context(),op,args); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
+		for _,op:=range operations { if op.name==name { result,callErr:=execute(r.Context(),op,args,r.Header.Get("Authorization")); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
 		writeJSON(w,200,rpcError(id,-32602,"Unknown tool: "+name))
 	default:
 		writeJSON(w,200,rpcError(id,-32601,"Method not found"))
 	}
 }
 func rpcError(id any,code int,message string) map[string]any { return map[string]any{"jsonrpc":"2.0","id":id,"error":map[string]any{"code":code,"message":message}} }
-func execute(ctx context.Context,op operation,args map[string]any)(string,error) {
+func execute(ctx context.Context,op operation,args map[string]any,inboundAuthorization string)(string,error) {
 	path:=op.path
 	for _,p:=range op.parameters { if str(p["in"])=="path" { name:=str(p["name"]); value,ok:=args[name]; if !ok { return "",fmt.Errorf("missing path parameter %q",name) }; path=strings.ReplaceAll(path,"{"+name+"}",url.PathEscape(fmt.Sprint(value))) } }
 	target:=strings.TrimRight(baseURL,"/")+"/"+strings.TrimLeft(path,"/")
