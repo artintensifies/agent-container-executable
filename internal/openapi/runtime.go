@@ -129,7 +129,7 @@ func mcpHandler(w http.ResponseWriter,r *http.Request) {
 		writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"tools":tools}})
 	case "tools/call":
 		params:=obj(req["params"]); name:=str(params["name"]); args:=obj(params["arguments"])
-		for _,op:=range operations { if op.name==name { started:=time.Now(); incomingAuthorization:=r.Header.Get("Authorization"); log.Printf("ACX tool call started: name=%s method=%s path=%s bearer=%t",op.name,op.method,op.path,hasBearerHeader(incomingAuthorization)); result,callErr:=execute(r.Context(),op,args,incomingAuthorization); log.Printf("ACX tool call completed: name=%s duration=%s error=%t",op.name,time.Since(started),callErr!=nil); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
+		for _,op:=range operations { if op.name==name { started:=time.Now(); incomingAuthorization:=r.Header.Get("Authorization"); log.Printf("ACX tool call started: name=%s method=%s path=%s bearer=%t",op.name,op.method,op.path,hasBearerHeader(incomingAuthorization)); result,callErr:=execute(r.Context(),op,args); log.Printf("ACX tool call completed: name=%s duration=%s error=%t",op.name,time.Since(started),callErr!=nil); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
 		writeJSON(w,200,rpcError(id,-32602,"Unknown tool: "+name))
 	default:
 		writeJSON(w,200,rpcError(id,-32601,"Method not found"))
@@ -145,7 +145,7 @@ func safeCustomHeader(name string) bool {
 	}
 	return !strings.HasPrefix(key,"proxy-") && !strings.HasPrefix(key,"sec-") && !strings.HasPrefix(key,"x-forwarded-") && !strings.HasPrefix(key,"x-internal-") && !strings.HasPrefix(key,"x-acx-")
 }
-func execute(ctx context.Context,op operation,args map[string]any,incomingAuthorization string)(string,error) {
+func execute(ctx context.Context,op operation,args map[string]any)(string,error) {
 	path:=op.path
 	for _,p:=range op.parameters { if str(p["in"])=="path" { name:=str(p["name"]); value,ok:=args[name]; if !ok { return "",fmt.Errorf("missing path parameter %q",name) }; path=strings.ReplaceAll(path,"{"+name+"}",url.PathEscape(fmt.Sprint(value))) } }
 	target:=strings.TrimRight(baseURL,"/")+"/"+strings.TrimLeft(path,"/")
@@ -168,8 +168,8 @@ func execute(ctx context.Context,op operation,args map[string]any,incomingAuthor
 	req,err:=http.NewRequestWithContext(ctx,op.method,u.String(),body); if err!=nil{return "",err}
 	for k,values:=range headers { for _,v:=range values { req.Header.Add(k,v) } }
 	req.Header.Set("Accept","application/json")
-	if forwardIncomingBearer() && hasBearerHeader(incomingAuthorization) { req.Header.Set("Authorization",strings.TrimSpace(incomingAuthorization)) } else if token:=os.Getenv("ACX_API_TOKEN"); token!="" { req.Header.Set("Authorization","Bearer "+token) }
-	if key:=os.Getenv("ACX_API_KEY"); key!="" { req.Header.Set("X-API-Key",key) }
+	if token:=apiToken(); token!="" { req.Header.Set("Authorization","Bearer "+token) }
+	if key:=apiKey(); key!="" { req.Header.Set("X-API-Key",key) }
 	client:=&http.Client{Timeout:30*time.Second}
 	started:=time.Now()
 	resp,err:=client.Do(req); if err!=nil{return "",err}; defer resp.Body.Close()
