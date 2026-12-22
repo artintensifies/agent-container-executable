@@ -85,7 +85,6 @@ func Import(projectDir, specPath string) error {
 	entry := filepath.Join(projectDir, "client", "capabilities", "main.go")
 	if err := os.MkdirAll(filepath.Dir(entry), 0755); err != nil { return fmt.Errorf("create generated runtime directory: %w", err) }
 	source := strings.Replace(runtimeSource, "\t\"time\"\n)", "\t\"time\"\n\n\t\"gopkg.in/yaml.v3\"\n)", 1)
-	source = strings.Replace(source, "mux.HandleFunc(\"/mcp\", mcpHandler)", "mux.HandleFunc(\"/mcp\", policyMiddleware(mcpHandler))", 1)
 	source = strings.Replace(source, "for _,op:=range operations { tools=append(tools,toolDefinition(op)) }", "for _,op:=range operations { if capabilityEnabled(op.name) { tools=append(tools,toolDefinition(op)) } }", 1)
 	source = strings.Replace(source, `"name":"acx-openapi-runtime","version":"0.3.0"`, `"name":agentName(),"version":agentVersion()`, 1)
 	source = strings.Replace(source, `baseURL = strings.TrimRight(os.Getenv("ACX_API_BASE_URL"), "/")`, `baseURL = strings.TrimRight(os.Getenv("ACX_API_BASE_URL"), "/")
