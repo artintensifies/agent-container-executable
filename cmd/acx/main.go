@@ -30,7 +30,7 @@ func main() {
 		&cobra.Command{Use: "inspect [file]", Short: "Inspect an ACX container", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return packaging.Inspect(args[0]) }},
 		&cobra.Command{Use: "run [file]", Short: "Run an ACX application directly", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return acxruntime.Run(args[0]) }},
 		newServeCommand(version),
-		&cobra.Command{Use: "dev", Short: "Build and run the current ACX project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { name := filepath.Base(filepath.Clean(".")); output := name + ".acx"; if err := buildProject(".", output, runtime.GOOS, runtime.GOARCH); err != nil { return err }; return acxruntime.Run(output) }},
+		&cobra.Command{Use: "dev", Short: "Build and run the current ACX project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { output, err := defaultBuildOutput("."); if err != nil { return err }; if err := buildProject(".", output, runtime.GOOS, runtime.GOARCH); err != nil { return err }; return acxruntime.Run(output) }},
 	)
 	if err := root.Execute(); err != nil { fmt.Fprintln(os.Stderr, "Error:", err); os.Exit(1) }
 }
@@ -53,8 +53,12 @@ func resolveProject(projectPath string) (string, error) {
 func buildProject(projectPath, outputPath, targetOS, targetArch string) error {
 	resolved, err := resolveProject(projectPath)
 	if err != nil { return err }
-	if outputPath == "" && filepath.Base(resolved) == ".acx" {
-		outputPath = filepath.Join(filepath.Dir(resolved), filepath.Base(filepath.Dir(resolved))+".acx")
+	if outputPath == "" {
+		absResolved, absErr := filepath.Abs(resolved)
+		if absErr != nil { return absErr }
+		projectRoot := absResolved
+		if filepath.Base(absResolved) == ".acx" { projectRoot = filepath.Dir(absResolved) }
+		outputPath = filepath.Join(filepath.Dir(projectRoot), filepath.Base(projectRoot)+".acx")
 	}
 	return packaging.Build(resolved, outputPath, targetOS, targetArch)
 }
@@ -82,4 +86,15 @@ func newAuthCommand() *cobra.Command {
 	})
 	authCmd.AddCommand(setupCmd)
 	return authCmd
+}
+
+
+func defaultBuildOutput(projectPath string) (string, error) {
+	resolved, err := resolveProject(projectPath)
+	if err != nil { return "", err }
+	absResolved, err := filepath.Abs(resolved)
+	if err != nil { return "", err }
+	projectRoot := absResolved
+	if filepath.Base(absResolved) == ".acx" { projectRoot = filepath.Dir(absResolved) }
+	return filepath.Join(filepath.Dir(projectRoot), filepath.Base(projectRoot)+".acx"), nil
 }
