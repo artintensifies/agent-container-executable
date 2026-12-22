@@ -203,7 +203,7 @@ func routePath(rel, kind string) string {
 	rel = filepath.ToSlash(rel)
 	ext := filepath.Ext(rel)
 	rel = strings.TrimSuffix(rel, ext)
-	if kind == "app" { rel = strings.TrimSuffix(rel, "/route") }
+	if kind == "app" { if rel == "route" { rel = "" } else { rel = strings.TrimSuffix(rel, "/route") } }
 	if kind == "pages" && (rel == "index" || strings.HasSuffix(rel, "/index")) { rel = strings.TrimSuffix(rel, "index"); rel = strings.TrimSuffix(rel, "/") }
 	if kind == "pages" && rel == "index" { rel = "" }
 	parts := strings.Split(rel, "/")
