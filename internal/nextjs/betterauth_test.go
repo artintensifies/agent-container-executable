@@ -145,7 +145,7 @@ export const auth = betterAuth({
 	if err := os.WriteFile(filepath.Join(root, "auth.ts"), []byte(authSource), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".env.local"), []byte("BETTER_AUTH_URL=https://app.example.test\\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".env.local"), []byte("BETTER_AUTH_URL=https://app.example.test\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := Init(root); err != nil {
