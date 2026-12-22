@@ -117,9 +117,7 @@ configuration or database.
 intentionally accepts the same resource-bound OAuth token issued for the MCP
 resource. Better Auth binds MCP access tokens to their configured resource
 (audience). A separate downstream API must receive a token for its own audience;
-use OAuth token exchange for that architecture instead. Current Better Auth
-1.7 MCP integrations issue resource-bound tokens; the documented token-exchange
-companion is in the 1.8 beta line.
+use a supported OAuth token-exchange flow for that architecture instead.
 
 This does not convert OAuth access tokens into Better Auth browser sessions. API
 routes protected only by session cookies must be updated to accept and validate
