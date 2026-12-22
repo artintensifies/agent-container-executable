@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/artintensifies/acx/internal/nextjs"
 	packaging "github.com/artintensifies/acx/internal/package"
@@ -77,14 +78,23 @@ func newServeCommand(version string) *cobra.Command {
 func newAuthCommand() *cobra.Command {
 	authCmd := &cobra.Command{Use: "auth", Short: "Configure authentication integrations"}
 	setupCmd := &cobra.Command{Use: "setup", Short: "Configure an authentication integration"}
-	setupCmd.AddCommand(&cobra.Command{
+	var issuer, resource, scopeList string
+	betterAuthCmd := &cobra.Command{
 		Use: "better-auth",
-		Short: "Enable Better Auth OAuth bearer forwarding",
+		Short: "Configure Better Auth OAuth token verification for the ACX MCP resource",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return nextjs.SetupBetterAuth(".")
+			scopes := []string{}
+			for _, scope := range strings.Split(scopeList, ",") {
+				if value := strings.TrimSpace(scope); value != "" { scopes = append(scopes, value) }
+			}
+			return nextjs.SetupBetterAuth(".", issuer, resource, scopes)
 		},
-	})
+	}
+	betterAuthCmd.Flags().StringVar(&issuer, "issuer", "", "Better Auth issuer URL (or BETTER_AUTH_URL)")
+	betterAuthCmd.Flags().StringVar(&resource, "resource", "", "Public ACX MCP resource URL (or ACX_MCP_RESOURCE)")
+	betterAuthCmd.Flags().StringVar(&scopeList, "scopes", "openid,profile,offline_access", "Comma-separated OAuth scopes advertised by the resource")
+	setupCmd.AddCommand(betterAuthCmd)
 	authCmd.AddCommand(setupCmd)
 	return authCmd
 }
