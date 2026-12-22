@@ -59,6 +59,8 @@ func TestGenerateOpenAPIFromNextRoutes(t *testing.T) {
 	if !ok { t.Fatalf("missing generated route: %#v", paths) }
 	if _, ok := pathItem["get"]; !ok { t.Fatal("GET operation missing") }
 	if _, ok := pathItem["delete"]; !ok { t.Fatal("DELETE operation missing") }
+	getOperation := pathItem["get"].(map[string]any)
+	if _, ok := getOperation["responses"]; !ok { t.Fatal("response definition missing") }
 	if _, ok := pathItem["parameters"]; ok { t.Fatal("parameters should be attached to the operation, not path item") }
 	if _, ok := pathItem["get"].(map[string]any)["parameters"]; !ok { t.Fatal("path parameter schema missing") }
 	if _, err := json.Marshal(document); err != nil { t.Fatalf("generated document is not JSON serializable: %v", err) }
