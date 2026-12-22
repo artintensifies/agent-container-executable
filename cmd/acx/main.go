@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/artintensifies/acx/internal/nextjs"
 	packaging "github.com/artintensifies/acx/internal/package"
