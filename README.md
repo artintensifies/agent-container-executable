@@ -17,13 +17,16 @@ The generated ACX project contains:
 
     .acx/
       acx.toml
+      agent.yaml
+      connections.yaml
+      capabilities.yaml
+      policies.yaml
       acx.openapi.json
       openapi.generated.json   # only when ACX generated the contract
-      policies.yaml
       go.mod
       client/capabilities/main.go
 
-Every supported OpenAPI operation is registered as an MCP tool. The default policy enables capabilities and denies DELETE operations until a developer changes the policy.
+Every supported OpenAPI operation is registered as an MCP tool and written to capabilities.yaml as enabled by default. connections.yaml records the API base URL and environment-variable credential references. agent.yaml describes the generated MCP application. The default policy enables capabilities and denies DELETE operations until a developer changes the policy. The runtime reads capabilities.yaml and policies.yaml: disabled capabilities are omitted from tools/list, and denied calls are rejected before HTTP execution.
 
 The Next.js API must be running and reachable. The generated OpenAPI server defaults to `http://127.0.0.1:3000`. Override it at runtime:
 
@@ -53,7 +56,7 @@ The generated `policies.yaml` is evaluated by the MCP runtime before a capabilit
         capabilities:
           methods: [DELETE]
 
-Rules can match capability names, HTTP methods, and exact API paths. They can also disable a matching capability or require API credentials. Rules are evaluated in file order; the first matching rule decides. If no rule matches, the default effect applies. A capability being registered does not mean every call is authorized.
+Rules can match capability names, HTTP methods, and exact API paths. They can also disable a matching capability or require API credentials. Rules are evaluated in file order; the first matching rule decides. If no rule matches, the default effect applies. A capability being registered does not mean every call is authorized. Set enabled: false in capabilities.yaml to remove a capability from tools/list.
 
 ## OpenAPI import
 
