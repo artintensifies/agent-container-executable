@@ -372,12 +372,20 @@ func lookupOAuthJWK(keyID, algorithm string) (acxJWK, error) {
 	if jwksURL == "" {
 		jwksURL = oauthIssuer() + "/jwks"
 	}
+	issuerURL, err := url.Parse(oauthIssuer())
+	if err != nil {
+		return acxJWK{}, fmt.Errorf("invalid OAuth issuer URL")
+	}
+	jwksParsedURL, err := url.Parse(jwksURL)
+	if err != nil || jwksParsedURL.Scheme != issuerURL.Scheme || !strings.EqualFold(jwksParsedURL.Host, issuerURL.Host) {
+		return acxJWK{}, fmt.Errorf("JWKS URL must use the configured OAuth issuer origin")
+	}
 	request, err := http.NewRequest(http.MethodGet, jwksURL, nil)
 	if err != nil {
 		return acxJWK{}, fmt.Errorf("create JWKS request: %w", err)
 	}
 	request.Header.Set("Accept", "application/json")
-	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
+	response, err := (&http.Client{Timeout: 5 * time.Second, CheckRedirect: func(next *http.Request, via []*http.Request) error { if len(via) > 0 && (next.URL.Scheme != via[0].URL.Scheme || !strings.EqualFold(next.URL.Host, via[0].URL.Host)) { return http.ErrUseLastResponse }; return nil }}).Do(request)
 	if err != nil {
 		return acxJWK{}, fmt.Errorf("fetch Better Auth JWKS: %w", err)
 	}
