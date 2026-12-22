@@ -40,6 +40,32 @@ The MCP server listens at:
 
 Health endpoints are `/healthz` and `/readyz`. Add the MCP URL to Claude or another compatible MCP client.
 
+## Better Auth MCP OAuth
+
+When ACX detects an existing Better Auth `mcp()` provider during `acx nextjs`, it reads the provider's issuer, resource identifier, and configured scopes from the auth config and project environment files. It writes the detected settings into the top-level `auth` section of `.acx/connections.yaml`. For an existing ACX project, run:
+
+    acx auth setup better-auth
+
+The command does not copy secrets or modify the application's Better Auth configuration. The Better Auth provider and its database schema must already be configured. `BETTER_AUTH_URL` must resolve to a publicly reachable HTTPS origin when a remote MCP client such as Claude connects. Set `ACX_AUTH_ISSUER` or `ACX_AUTH_RESOURCE` to override detected values. Set `ACX_PUBLIC_URL` to the public ACX origin when running behind a tunnel or reverse proxy; omit the `/mcp` path.
+
+The generated runtime serves RFC 9728 protected-resource metadata at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`. It challenges MCP clients to authenticate, validates Better Auth access-token signatures against the provider JWKS, checks token type, issuer, audience, expiry, and authorized party, then forwards the original bearer token to the upstream API when `forward_bearer_token: true`.
+
+The upstream API must accept and validate that same OAuth bearer token for the configured resource. ACX does not turn OAuth tokens into Better Auth browser-session cookies. API routes protected only by cookie sessions still need an application-specific authorization adapter; they will not become agent-accessible automatically. Lazuli's admin API already has OAuth bearer-token verification for its admin resource, which is why this integration can reuse its existing authorization provider.
+
+Example generated configuration:
+
+    auth:
+      provider: better-auth
+      issuer: https://app.example.com/api/auth
+      resource: https://app.example.com/mcp
+      scopes:
+        - openid
+        - profile
+        - app:read
+      forward_bearer_token: true
+
+The `resource` must match a resource registered with the Better Auth MCP provider. Do not use a different audience from the one the upstream API validates.
+
 ## YAML policies
 
 The generated `policies.yaml` is evaluated by the MCP runtime before a capability can execute.
@@ -88,7 +114,7 @@ Each build currently targets one OS/architecture. The receiving machine needs a 
 
 ## Current limits
 
-Next.js discovery is static and intentionally conservative. It does not execute application code, resolve arbitrary re-export chains, or infer complete request/response schemas from TypeScript types. Existing OpenAPI is preferred when available. Advanced OpenAPI `$ref` resolution, OAuth flows, multipart uploads, and complete JSON Schema validation are not implemented. The `.acx` archive is a packaging format, not an OS security boundary. Only run trusted packages.
+Next.js discovery is static and intentionally conservative. It does not execute application code, resolve arbitrary re-export chains, or infer complete request/response schemas from TypeScript types. Existing OpenAPI is preferred when available. Advanced OpenAPI `$ref` resolution, automatic Better Auth plugin installation/schema migration, cookie-session impersonation, multipart uploads, and complete JSON Schema validation are not implemented. Better Auth OAuth support currently detects an existing MCP provider and forwards its resource-bound bearer token; it does not rewrite application auth logic. The `.acx` archive is a packaging format, not an OS security boundary. Only run trusted packages.
 
 ## Development
 
