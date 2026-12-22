@@ -68,8 +68,7 @@ func Init(root string) error {
 		return err
 	}
 	if detectBetterAuthMCP(root) {
-		if err := setIncomingBearerForwarding(acxDir); err != nil { _ = os.RemoveAll(acxDir); return err }
-		fmt.Println("Detected Better Auth MCP; incoming OAuth bearer tokens will be forwarded to your API.")
+		fmt.Println("Detected Better Auth MCP. Use 'acx auth setup better-auth' only when the upstream API accepts the same resource-bound OAuth token; otherwise use OAuth token exchange.")
 	} else if detectBetterAuth(root) {
 		fmt.Println("Better Auth detected, but its MCP OAuth plugin was not found. Agent OAuth forwarding is not enabled.")
 	}
