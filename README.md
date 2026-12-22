@@ -28,7 +28,7 @@ The generated ACX project contains:
 
 Every supported OpenAPI operation is registered as an MCP tool and written to capabilities.yaml as enabled by default. connections.yaml records the API base URL and environment-variable credential references. agent.yaml describes the generated MCP application. The default policy enables capabilities and denies DELETE operations until a developer changes the policy. The runtime reads capabilities.yaml and policies.yaml: disabled capabilities are omitted from tools/list, and denied calls are rejected before HTTP execution.
 
-The Next.js API must be running and reachable. The generated OpenAPI server defaults to `http://127.0.0.1:3000`. Override it at runtime:
+The Next.js API must be running and reachable. `connections.yaml` is consumed by the runtime: its `api.base_url` is the default target, and its authentication section names the environment variables used for credentials. `ACX_API_BASE_URL` overrides the configured base URL. The generated connection defaults to `http://127.0.0.1:3000`. Override it at runtime:
 
     $env:ACX_API_BASE_URL = "http://127.0.0.1:3000"
     $env:ACX_API_TOKEN = "your-runtime-token"
@@ -56,7 +56,7 @@ The generated `policies.yaml` is evaluated by the MCP runtime before a capabilit
         capabilities:
           methods: [DELETE]
 
-Rules can match capability names, HTTP methods, and exact API paths. They can also disable a matching capability or require API credentials. Rules are evaluated in file order; the first matching rule decides. If no rule matches, the default effect applies. A capability being registered does not mean every call is authorized. Set enabled: false in capabilities.yaml to remove a capability from tools/list.
+Rules can match capability names, HTTP methods, and exact API paths. They can also disable a matching capability or require API credentials. Rules are evaluated in file order; the first matching rule decides. If no rule matches, the default effect applies. A capability being registered does not mean every call is authorized. Set `enabled: false` in `capabilities.yaml`, or add a matching rule with `enabled: false`, to remove a capability from `tools/list`.
 
 ## OpenAPI import
 
