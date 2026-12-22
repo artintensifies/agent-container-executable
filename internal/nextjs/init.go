@@ -367,7 +367,7 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 func normalizeBetterAuthIssuer(value string) string {
 	value = strings.TrimRight(strings.TrimSpace(value), "/")
 	u, err := url.Parse(value)
-	if err != nil || u.Host == "" || u.Path != "" { return value }
+	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") { return value }
 	u.Path = "/api/auth"
 	return strings.TrimRight(u.String(), "/")
 }
