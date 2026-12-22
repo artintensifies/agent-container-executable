@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -104,6 +105,7 @@ func toolDefinition(op operation) map[string]any {
 		if p["required"]==true { required=append(required,name) }
 	}
 	if op.bodySchema!=nil { props["body"]=op.bodySchema; if op.bodyRequired { required=append(required,"body") } }
+	props["headers"]=map[string]any{"type":"object","description":"Optional additional HTTP headers. Authorization and transport headers are managed by ACX.","additionalProperties":map[string]any{"type":"string"}}
 	input:=map[string]any{"type":"object","properties":props}
 	if len(required)>0 { input["required"]=required }
 	return map[string]any{"name":op.name,"description":op.description+" ["+op.method+" "+op.path+"]","inputSchema":input}
@@ -127,14 +129,20 @@ func mcpHandler(w http.ResponseWriter,r *http.Request) {
 		writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"tools":tools}})
 	case "tools/call":
 		params:=obj(req["params"]); name:=str(params["name"]); args:=obj(params["arguments"])
-		for _,op:=range operations { if op.name==name { result,callErr:=execute(r.Context(),op,args); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
+		for _,op:=range operations { if op.name==name { started:=time.Now(); incomingAuthorization:=r.Header.Get("Authorization"); log.Printf("ACX tool call started: name=%s method=%s path=%s bearer=%t",op.name,op.method,op.path,hasBearerHeader(incomingAuthorization)); result,callErr:=execute(r.Context(),op,args,incomingAuthorization); log.Printf("ACX tool call completed: name=%s duration=%s error=%t",op.name,time.Since(started),callErr!=nil); if callErr!=nil { writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":callErr.Error()}}}}); return }; writeJSON(w,200,map[string]any{"jsonrpc":"2.0","id":id,"result":map[string]any{"content":[]any{map[string]any{"type":"text","text":result}}}}); return } }
 		writeJSON(w,200,rpcError(id,-32602,"Unknown tool: "+name))
 	default:
 		writeJSON(w,200,rpcError(id,-32601,"Method not found"))
 	}
 }
 func rpcError(id any,code int,message string) map[string]any { return map[string]any{"jsonrpc":"2.0","id":id,"error":map[string]any{"code":code,"message":message}} }
-func execute(ctx context.Context,op operation,args map[string]any)(string,error) {
+func hasBearerHeader(value string) bool { return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)),"bearer ") }
+func safeCustomHeader(name string) bool {
+	key:=strings.ToLower(strings.TrimSpace(name))
+	if key=="" || key=="authorization" || key=="proxy-authorization" || key=="cookie" || key=="set-cookie" || key=="host" || key=="content-length" || key=="connection" || key=="transfer-encoding" || key=="upgrade" || key=="dpop" { return false }
+	return !strings.HasPrefix(key,"proxy-") && !strings.HasPrefix(key,"sec-") && !strings.HasPrefix(key,"x-forwarded-")
+}
+func execute(ctx context.Context,op operation,args map[string]any,incomingAuthorization string)(string,error) {
 	path:=op.path
 	for _,p:=range op.parameters { if str(p["in"])=="path" { name:=str(p["name"]); value,ok:=args[name]; if !ok { return "",fmt.Errorf("missing path parameter %q",name) }; path=strings.ReplaceAll(path,"{"+name+"}",url.PathEscape(fmt.Sprint(value))) } }
 	target:=strings.TrimRight(baseURL,"/")+"/"+strings.TrimLeft(path,"/")
@@ -145,16 +153,23 @@ func execute(ctx context.Context,op operation,args map[string]any)(string,error)
 		name,where:=str(p["name"]),str(p["in"]); value,ok:=args[name]; if !ok { continue }
 		switch where { case "query": q.Set(name,fmt.Sprint(value)); case "header": headers.Set(name,fmt.Sprint(value)) }
 	}
+	for name,value:=range obj(args["headers"]) {
+		if !safeCustomHeader(name) { return "",fmt.Errorf("header %q cannot be set through tool arguments",name) }
+		text,ok:=value.(string); if !ok { return "",fmt.Errorf("header %q must have a string value",name) }
+		headers.Set(name,text)
+	}
 	u.RawQuery=q.Encode()
 	var body io.Reader
 	if value,ok:=args["body"]; ok { b,err:=json.Marshal(value); if err!=nil{return "",err}; body=bytes.NewReader(b); headers.Set("Content-Type","application/json") }
 	req,err:=http.NewRequestWithContext(ctx,op.method,u.String(),body); if err!=nil{return "",err}
 	for k,values:=range headers { for _,v:=range values { req.Header.Add(k,v) } }
 	req.Header.Set("Accept","application/json")
-	if token:=os.Getenv("ACX_API_TOKEN"); token!="" { req.Header.Set("Authorization","Bearer "+token) }
+	if forwardIncomingBearer() && hasBearerHeader(incomingAuthorization) { req.Header.Set("Authorization",strings.TrimSpace(incomingAuthorization)) } else if token:=os.Getenv("ACX_API_TOKEN"); token!="" { req.Header.Set("Authorization","Bearer "+token) }
 	if key:=os.Getenv("ACX_API_KEY"); key!="" { req.Header.Set("X-API-Key",key) }
 	client:=&http.Client{Timeout:30*time.Second}
+	started:=time.Now()
 	resp,err:=client.Do(req); if err!=nil{return "",err}; defer resp.Body.Close()
+	log.Printf("ACX upstream response: method=%s path=%s status=%d duration=%s",op.method,op.path,resp.StatusCode,time.Since(started))
 	data,err:=io.ReadAll(io.LimitReader(resp.Body,2<<20)); if err!=nil{return "",err}
 	result:=fmt.Sprintf("HTTP %d\n%s",resp.StatusCode,string(data))
 	if resp.StatusCode>=400 { return result,fmt.Errorf("%s",result) }
