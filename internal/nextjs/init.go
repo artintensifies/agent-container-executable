@@ -1,6 +1,8 @@
 package nextjs
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -265,6 +267,18 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	if len(scopes) == 0 { scopes = []string{"openid", "profile", "offline_access", "acx:execute"} }
 	if !containsScope(scopes, "acx:execute") { scopes = append(scopes, "acx:execute") }
 
+	secret, err := ensureACXIdentitySecret(appRoot)
+	if err != nil { return err }
+	if err := ensureEnvValue(filepath.Join(appRoot, ".env.local"), "ACX_MCP_RESOURCE", resource, true); err != nil { return err }
+	helperDir := filepath.Join(appRoot, "lib")
+	if _, statErr := os.Stat(filepath.Join(appRoot, "src")); statErr == nil { helperDir = filepath.Join(appRoot, "src", "lib") }
+	if err := os.MkdirAll(helperDir, 0755); err != nil { return fmt.Errorf("create ACX auth helper directory: %w", err) }
+	helperPath := filepath.Join(helperDir, "acx-auth.ts")
+	if _, statErr := os.Stat(helperPath); os.IsNotExist(statErr) {
+		if err := os.WriteFile(helperPath, []byte(acxAuthHelperSource), 0644); err != nil { return fmt.Errorf("write ACX auth helper: %w", err) }
+	} else if statErr != nil { return fmt.Errorf("inspect ACX auth helper: %w", statErr) }
+	_ = secret
+
 	connectionPath := filepath.Join(acxDir, "connections.yaml")
 	raw, err := os.ReadFile(connectionPath)
 	if err != nil { return fmt.Errorf("read ACX connections.yaml: %w", err) }
@@ -344,6 +358,47 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 }
 
 func containsScope(scopes []string, target string) bool { for _, scope := range scopes { if scope == target { return true } }; return false }
+
+func ensureACXIdentitySecret(appRoot string) (string, error) {
+	path := filepath.Join(appRoot, ".env.local")
+	if value := strings.TrimSpace(os.Getenv("ACX_IDENTITY_SHARED_SECRET")); value != "" {
+		if err := ensureEnvValue(path, "ACX_IDENTITY_SHARED_SECRET", value, false); err != nil { return "", err }
+		return value, nil
+	}
+	if raw, err := os.ReadFile(path); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "ACX_IDENTITY_SHARED_SECRET=") {
+				value := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "ACX_IDENTITY_SHARED_SECRET=")), "\"'")
+				if value != "" { return value, nil }
+			}
+		}
+	} else if !os.IsNotExist(err) { return "", fmt.Errorf("read .env.local: %w", err) }
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil { return "", fmt.Errorf("generate ACX identity secret: %w", err) }
+	value := base64.RawURLEncoding.EncodeToString(secret)
+	if err := ensureEnvValue(path, "ACX_IDENTITY_SHARED_SECRET", value, false); err != nil { return "", err }
+	return value, nil
+}
+
+func ensureEnvValue(path, key, value string, replace bool) error {
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) { return fmt.Errorf("read %s: %w", path, err) }
+	lines := strings.Split(string(raw), "\n")
+	found := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, key+"=") {
+			found = true
+			if replace { lines[i] = key+"="+value }
+			break
+		}
+	}
+	if !found { lines = append(lines, key+"="+value) }
+	updated := strings.TrimRight(strings.Join(lines, "\n"), "\n")+"\n"
+	if err := os.WriteFile(path, []byte(updated), 0600); err != nil { return fmt.Errorf("write %s: %w", path, err) }
+	return nil
+}
 
 func validateOAuthURL(value, label string) error {
 	u, err := url.Parse(value)
