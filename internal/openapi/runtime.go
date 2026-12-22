@@ -170,6 +170,7 @@ func execute(ctx context.Context,op operation,args map[string]any)(string,error)
 	req.Header.Set("Accept","application/json")
 	if token:=apiToken(); token!="" { req.Header.Set("Authorization","Bearer "+token) }
 	if key:=apiKey(); key!="" { req.Header.Set("X-API-Key",key) }
+	if identity:=identityFromContext(ctx); identity!=nil { if err:=applyIdentityAssertion(req,identity); err!=nil { return "",err } }
 	client:=&http.Client{Timeout:30*time.Second}
 	started:=time.Now()
 	resp,err:=client.Do(req); if err!=nil{return "",err}; defer resp.Body.Close()
