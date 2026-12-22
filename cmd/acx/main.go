@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func main() {
 	root := &cobra.Command{Use: "acx", Short: "ACX - AI Container Execution", Long: "Create, import, build, inspect, run, and host ACX application containers.", SilenceUsage: true, SilenceErrors: true}
