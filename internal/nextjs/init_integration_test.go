@@ -87,7 +87,9 @@ export const auth = betterAuth({ plugins: [mcp({ resource: "https://api.example.
 		if !strings.Contains(string(connections), expected) { t.Errorf("OAuth resource configuration missing %q: %s", expected, connections) }
 	}
 	if _, err := os.Stat(filepath.Join(root, "ACX_BETTER_AUTH_SETUP.md")); err != nil { t.Fatal("expected generated Better Auth setup guide:", err) }
-	if _, err := os.Stat(filepath.Join(root, "src", "lib", "acx-auth.ts")); err != nil { t.Fatal("expected generated ACX identity verifier:", err) }
+	helper, err := os.ReadFile(filepath.Join(root, "src", "lib", "acx-auth.ts"))
+	if err != nil { t.Fatal("expected generated ACX identity verifier:", err) }
+	if !strings.Contains(string(helper), "hasAcxIdentityHeaders") || !strings.Contains(string(helper), "verifyAcxIdentity") { t.Fatal("generated identity verifier must support fail-closed assertion detection") }
 	envFile, err := os.ReadFile(filepath.Join(root, ".env.local"))
 	if err != nil { t.Fatal(err) }
 	if !strings.Contains(string(envFile), "ACX_IDENTITY_SHARED_SECRET=") || !strings.Contains(string(envFile), "ACX_MCP_RESOURCE=https://api.example.com/mcp") { t.Fatalf("ACX environment configuration missing: %s", envFile) }
