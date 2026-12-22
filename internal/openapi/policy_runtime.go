@@ -223,7 +223,8 @@ func oauthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		authorization := strings.TrimSpace(r.Header.Get("Authorization"))
-		if !strings.HasPrefix(authorization, "Bearer ") || strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer ")) == "" {
+		bearer := strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer "))
+		if !strings.HasPrefix(authorization, "Bearer ") || bearer == "" || validateOAuthBearer(bearer) != nil {
 			metadataURL := oauthResourceMetadataURL(r)
 			challenge := fmt.Sprintf("Bearer resource_metadata=%q", metadataURL)
 			if scopes := oauthScopes(); len(scopes) > 0 {
@@ -232,7 +233,7 @@ func oauthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			w.Header().Set("WWW-Authenticate", challenge)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error": "unauthorized",
-				"error_description": "A Better Auth OAuth access token is required.",
+				"error_description": "A valid, unexpired Better Auth OAuth access token for this resource is required.",
 			})
 			return
 		}
@@ -258,4 +259,265 @@ func oauthResourceMetadataURL(r *http.Request) string {
 		base = scheme + "://" + host
 	}
 	return base + "/.well-known/oauth-protected-resource/mcp"
+}
+
+
+type acxJWK struct {
+	Kty string "json:\"kty\""
+	Kid string "json:\"kid\""
+	Use string "json:\"use\""
+	Alg string "json:\"alg\""
+	Crv string "json:\"crv\""
+	X   string "json:\"x\""
+	Y   string "json:\"y\""
+	N   string "json:\"n\""
+	E   string "json:\"e\""
+}
+
+type acxJWKS struct {
+	Keys []acxJWK "json:\"keys\""
+}
+
+var (
+	oauthJWKSLock sync.Mutex
+	oauthJWKSKeys map[string]acxJWK
+	oauthJWKSTime time.Time
+)
+
+func validateOAuthBearer(rawToken string) error {
+	if len(rawToken) > 16384 {
+		return fmt.Errorf("bearer token is too large")
+	}
+	parts := strings.Split(rawToken, ".")
+	if len(parts) != 3 {
+		return fmt.Errorf("invalid JWT format")
+	}
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return fmt.Errorf("decode JWT header: %w", err)
+	}
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return fmt.Errorf("decode JWT claims: %w", err)
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return fmt.Errorf("decode JWT signature: %w", err)
+	}
+	var header map[string]any
+	if err := json.Unmarshal(headerBytes, &header); err != nil {
+		return fmt.Errorf("parse JWT header: %w", err)
+	}
+	algorithm := str(header["alg"])
+	keyID := str(header["kid"])
+	if keyID == "" {
+		return fmt.Errorf("JWT has no key identifier")
+	}
+	if tokenType := str(header["typ"]); tokenType != "at+jwt" {
+		return fmt.Errorf("unexpected JWT type")
+	}
+	key, err := lookupOAuthJWK(keyID, algorithm)
+	if err != nil {
+		return err
+	}
+	publicKey, err := oauthJWKPublicKey(key)
+	if err != nil {
+		return err
+	}
+	signingInput := []byte(parts[0] + "." + parts[1])
+	if err := verifyOAuthSignature(algorithm, publicKey, signingInput, signature); err != nil {
+		return err
+	}
+
+	var claims map[string]any
+	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
+		return fmt.Errorf("parse JWT claims: %w", err)
+	}
+	if str(claims["iss"]) != oauthIssuer() {
+		return fmt.Errorf("JWT issuer mismatch")
+	}
+	if !oauthAudienceMatches(claims["aud"], oauthResource()) {
+		return fmt.Errorf("JWT audience mismatch")
+	}
+	exp, ok := numericClaim(claims["exp"])
+	if !ok || time.Now().Unix() >= int64(exp) {
+		return fmt.Errorf("JWT is expired or has no expiration")
+	}
+	if nbf, ok := numericClaim(claims["nbf"]); ok && time.Now().Unix() < int64(nbf) {
+		return fmt.Errorf("JWT is not active yet")
+	}
+	if str(claims["azp"]) == "" {
+		return fmt.Errorf("JWT has no authorized party")
+	}
+	return nil
+}
+
+func lookupOAuthJWK(keyID, algorithm string) (acxJWK, error) {
+	oauthJWKSLock.Lock()
+	defer oauthJWKSLock.Unlock()
+	if time.Since(oauthJWKSTime) < 5*time.Minute && oauthJWKSKeys != nil {
+		if key, ok := oauthJWKSKeys[keyID]; ok && (key.Alg == "" || key.Alg == algorithm) {
+			return key, nil
+		}
+	}
+	jwksURL := strings.TrimSpace(str(activeAuth["jwks_url"]))
+	if jwksURL == "" {
+		jwksURL = oauthIssuer() + "/jwks"
+	}
+	request, err := http.NewRequest(http.MethodGet, jwksURL, nil)
+	if err != nil {
+		return acxJWK{}, fmt.Errorf("create JWKS request: %w", err)
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
+	if err != nil {
+		return acxJWK{}, fmt.Errorf("fetch Better Auth JWKS: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return acxJWK{}, fmt.Errorf("fetch Better Auth JWKS: HTTP %d", response.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return acxJWK{}, fmt.Errorf("read Better Auth JWKS: %w", err)
+	}
+	var document acxJWKS
+	if err := json.Unmarshal(raw, &document); err != nil {
+		return acxJWK{}, fmt.Errorf("parse Better Auth JWKS: %w", err)
+	}
+	keys := make(map[string]acxJWK, len(document.Keys))
+	for _, candidate := range document.Keys {
+		if candidate.Kid != "" && (candidate.Use == "" || candidate.Use == "sig") {
+			keys[candidate.Kid] = candidate
+		}
+	}
+	oauthJWKSKeys = keys
+	oauthJWKSTime = time.Now()
+	key, ok := keys[keyID]
+	if !ok {
+		return acxJWK{}, fmt.Errorf("JWT signing key was not found in Better Auth JWKS")
+	}
+	if key.Alg != "" && key.Alg != algorithm {
+		return acxJWK{}, fmt.Errorf("JWT algorithm does not match its signing key")
+	}
+	return key, nil
+}
+
+func oauthJWKPublicKey(key acxJWK) (any, error) {
+	decode := func(value string) ([]byte, error) {
+		return base64.RawURLEncoding.DecodeString(value)
+	}
+	switch key.Kty {
+	case "OKP":
+		if key.Crv != "Ed25519" {
+			return nil, fmt.Errorf("unsupported OKP curve %q", key.Crv)
+		}
+		x, err := decode(key.X)
+		if err != nil || len(x) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("invalid Ed25519 public key")
+		}
+		return ed25519.PublicKey(x), nil
+	case "RSA":
+		n, err := decode(key.N)
+		if err != nil {
+			return nil, fmt.Errorf("invalid RSA modulus: %w", err)
+		}
+		e, err := decode(key.E)
+		if err != nil || len(e) == 0 || len(e) > 4 {
+			return nil, fmt.Errorf("invalid RSA exponent")
+		}
+		exponent := 0
+		for _, value := range e {
+			exponent = exponent<<8 | int(value)
+		}
+		if exponent < 3 {
+			return nil, fmt.Errorf("invalid RSA exponent")
+		}
+		return &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: exponent}, nil
+	case "EC":
+		if key.Crv != "P-256" {
+			return nil, fmt.Errorf("unsupported EC curve %q", key.Crv)
+		}
+		xBytes, err := decode(key.X)
+		if err != nil {
+			return nil, fmt.Errorf("invalid EC x coordinate: %w", err)
+		}
+		yBytes, err := decode(key.Y)
+		if err != nil {
+			return nil, fmt.Errorf("invalid EC y coordinate: %w", err)
+		}
+		x, y := new(big.Int).SetBytes(xBytes), new(big.Int).SetBytes(yBytes)
+		curve := elliptic.P256()
+		if !curve.IsOnCurve(x, y) {
+			return nil, fmt.Errorf("EC public key is not on P-256")
+		}
+		return &ecdsa.PublicKey{Curve: curve, X: x, Y: y}, nil
+	default:
+		return nil, fmt.Errorf("unsupported JWK key type %q", key.Kty)
+	}
+}
+
+func verifyOAuthSignature(algorithm string, key any, message, signature []byte) error {
+	digest := sha256.Sum256(message)
+	switch algorithm {
+	case "EdDSA":
+		publicKey, ok := key.(ed25519.PublicKey)
+		if !ok || !ed25519.Verify(publicKey, message, signature) {
+			return fmt.Errorf("invalid EdDSA signature")
+		}
+	case "RS256":
+		publicKey, ok := key.(*rsa.PublicKey)
+		if !ok {
+			return fmt.Errorf("invalid RSA signing key")
+		}
+		if err := rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, digest[:], signature); err != nil {
+			return fmt.Errorf("invalid RS256 signature: %w", err)
+		}
+	case "PS256":
+		publicKey, ok := key.(*rsa.PublicKey)
+		if !ok {
+			return fmt.Errorf("invalid RSA signing key")
+		}
+		if err := rsa.VerifyPSS(publicKey, crypto.SHA256, digest[:], signature, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: crypto.SHA256}); err != nil {
+			return fmt.Errorf("invalid PS256 signature: %w", err)
+		}
+	case "ES256":
+		publicKey, ok := key.(*ecdsa.PublicKey)
+		if !ok || len(signature) != 64 {
+			return fmt.Errorf("invalid ES256 signature")
+		}
+		r := new(big.Int).SetBytes(signature[:32])
+		s := new(big.Int).SetBytes(signature[32:])
+		if !ecdsa.Verify(publicKey, digest[:], r, s) {
+			return fmt.Errorf("invalid ES256 signature")
+		}
+	default:
+		return fmt.Errorf("unsupported JWT signing algorithm %q", algorithm)
+	}
+	return nil
+}
+
+func oauthAudienceMatches(value any, expected string) bool {
+	if audience, ok := value.(string); ok {
+		return audience == expected
+	}
+	for _, item := range arr(value) {
+		if str(item) == expected {
+			return true
+		}
+	}
+	return false
+}
+
+func numericClaim(value any) (float64, bool) {
+	switch number := value.(type) {
+	case float64:
+		return number, true
+	case int64:
+		return float64(number), true
+	case int:
+		return float64(number), true
+	default:
+		return 0, false
+	}
 }
