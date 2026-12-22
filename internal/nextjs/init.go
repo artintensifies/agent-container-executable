@@ -262,6 +262,7 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	if resource == "" { resource = os.Getenv("ACX_MCP_RESOURCE") }
 	if resource == "" { resource = "http://127.0.0.1:7000/mcp" }
 	if issuer == "" { return fmt.Errorf("issuer required: pass --issuer https://your-app.com/api/auth or set BETTER_AUTH_URL") }
+	issuer = normalizeBetterAuthIssuer(issuer)
 	if err := validateOAuthURL(issuer, "issuer"); err != nil { return err }
 	if err := validateOAuthURL(resource, "resource"); err != nil { return err }
 	if len(scopes) == 0 { scopes = []string{"openid", "profile", "offline_access", "acx:execute"} }
@@ -361,6 +362,14 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	fmt.Printf("Generated developer setup guide: %s\n", setupPath)
 	fmt.Println("Implement sign-in and consent pages, then run 'acx dev'.")
 	return nil
+}
+
+func normalizeBetterAuthIssuer(value string) string {
+	value = strings.TrimRight(strings.TrimSpace(value), "/")
+	u, err := url.Parse(value)
+	if err != nil || u.Host == "" || u.Path != "" { return value }
+	u.Path = "/api/auth"
+	return strings.TrimRight(u.String(), "/")
 }
 
 func containsScope(scopes []string, target string) bool { for _, scope := range scopes { if scope == target { return true } }; return false }
