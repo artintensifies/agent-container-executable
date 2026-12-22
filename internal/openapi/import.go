@@ -125,7 +125,7 @@ source = strings.Replace(source, `if len(servers) > 0 { baseURL = strings.TrimRi
 	} else if statErr != nil { return fmt.Errorf("inspect agent manifest: %w", statErr) }
 	serverURL := ""
 	if servers, ok := document["servers"].([]any); ok && len(servers) > 0 { if server, ok := servers[0].(map[string]any); ok { serverURL, _ = server["url"].(string) } }
-	connection := map[string]any{"version":"1.0", "connections":map[string]any{"api":map[string]any{"type":"http", "base_url":serverURL, "auth":map[string]any{"bearer_token_env":"ACX_API_TOKEN", "api_key_env":"ACX_API_KEY"}}}}
+	connection := map[string]any{"version":"1.0", "connections":map[string]any{"api":map[string]any{"type":"http", "base_url":serverURL, "auth":map[string]any{"bearer_token_env":"ACX_API_TOKEN", "api_key_env":"ACX_API_KEY", "forward_incoming_bearer":false}}}}
 	connectionRaw, err := yaml.Marshal(connection)
 	if err != nil { return fmt.Errorf("encode connection manifest: %w", err) }
 	connectionPath := filepath.Join(projectDir, "connections.yaml")
