@@ -96,13 +96,28 @@ func apiToken() string { return os.Getenv(connectionAuthEnv("bearer_token_env", 
 func apiKey() string { return os.Getenv(connectionAuthEnv("api_key_env", "ACX_API_KEY")) }
 
 func capabilityEnabled(name string) bool {
-	if !capabilityConfigLoaded { return true }
-	enabled, ok := capabilityConfig[name]
-	return ok && enabled
+	if capabilityConfigLoaded {
+		enabled, ok := capabilityConfig[name]
+		if !ok || !enabled { return false }
+	}
+	defaults := obj(activePolicy["default"])
+	if enabled, ok := defaults["enabled"].(bool); ok && !enabled { return false }
+	for i := range operations {
+		op := operations[i]
+		if op.name != name { continue }
+		for _, rawRule := range arr(activePolicy["rules"]) {
+			rule := obj(rawRule)
+			if policyRuleMatches(rule, op) {
+				if enabled, ok := rule["enabled"].(bool); ok && !enabled { return false }
+			}
+		}
+		break
+	}
+	return true
 }
 
 func authorizeCapability(name string) error {
-	if !capabilityEnabled(name) { return fmt.Errorf("capability %q is disabled in capabilities.yaml", name) }
+	if !capabilityEnabled(name) { return fmt.Errorf("capability %q is disabled by capability or policy configuration", name) }
 	defaults := obj(activePolicy["default"])
 	if enabled, ok := defaults["enabled"].(bool); ok && !enabled { return fmt.Errorf("capabilities are disabled by default policy") }
 	var selected *operation
