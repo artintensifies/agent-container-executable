@@ -124,3 +124,43 @@ func TestDetectBetterAuthWithoutMCPReturnsNil(t *testing.T) {
 		t.Fatalf("expected no MCP integration, got %#v", got)
 	}
 }
+
+func TestInitAutoConfiguresBetterAuthMCP(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"dependencies":{"next":"16.0.0","better-auth":"1.7.0","@better-auth/mcp":"1.7.0"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	route := filepath.Join(root, "app", "api", "health", "route.ts")
+	if err := os.MkdirAll(filepath.Dir(route), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(route, []byte("export async function GET() { return Response.json({ ok: true }) }"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	authSource := `import { betterAuth } from "better-auth";
+import { mcp } from "@better-auth/mcp";
+export const auth = betterAuth({
+  plugins: [mcp({ resource: "https://app.example.test/mcp", scopes: ["openid", "app:read"] })],
+});`
+	if err := os.WriteFile(filepath.Join(root, "auth.ts"), []byte(authSource), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.local"), []byte("BETTER_AUTH_URL=https://app.example.test\\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, ".acx", "connections.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := yaml.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	auth := document["auth"].(map[string]any)
+	if auth["provider"] != "better-auth" || auth["issuer"] != "https://app.example.test/api/auth" || auth["resource"] != "https://app.example.test/mcp" || auth["forward_bearer_token"] != true {
+		t.Fatalf("Better Auth was not configured in generated connections: %#v", auth)
+	}
+}
