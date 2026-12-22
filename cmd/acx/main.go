@@ -29,6 +29,7 @@ func main() {
 		&cobra.Command{Use: "inspect [file]", Short: "Inspect an ACX container", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return packaging.Inspect(args[0]) }},
 		&cobra.Command{Use: "run [file]", Short: "Run an ACX application directly", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return acxruntime.Run(args[0]) }},
 		newServeCommand(version),
+		newAuthCommand(),
 		&cobra.Command{Use: "dev", Short: "Build and run the current ACX project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { name := filepath.Base(filepath.Clean(".")); output := name + ".acx"; if err := buildProject(".", output, runtime.GOOS, runtime.GOARCH); err != nil { return err }; return acxruntime.Run(output) }},
 	)
 	if err := root.Execute(); err != nil { fmt.Fprintln(os.Stderr, "Error:", err); os.Exit(1) }
@@ -56,6 +57,33 @@ func buildProject(projectPath, outputPath, targetOS, targetArch string) error {
 		outputPath = filepath.Join(filepath.Dir(resolved), filepath.Base(filepath.Dir(resolved))+".acx")
 	}
 	return packaging.Build(resolved, outputPath, targetOS, targetArch)
+}
+
+
+func newAuthCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "auth", Short: "Configure application authentication for ACX"}
+	setup := &cobra.Command{
+		Use: "setup <provider>",
+		Short: "Detect and configure an existing authentication provider",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] != "better-auth" {
+				return fmt.Errorf("unsupported auth provider %q; supported provider: better-auth", args[0])
+			}
+			integration, err := nextjs.SetupBetterAuth(".")
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Configured Better Auth OAuth for ACX.\\nIssuer: %s\\nResource: %s\\n", integration.Issuer, integration.Resource)
+			fmt.Println("Incoming OAuth bearer tokens will be forwarded to the upstream API; the API remains responsible for validating them.")
+			if strings.Contains(integration.Issuer, "localhost") || strings.Contains(integration.Issuer, "127.0.0.1") {
+				fmt.Println("Warning: remote MCP clients cannot reach a localhost OAuth issuer; use a public HTTPS BETTER_AUTH_URL.")
+			}
+			return nil
+		},
+	}
+	cmd.AddCommand(setup)
+	return cmd
 }
 
 func newServeCommand(version string) *cobra.Command {
