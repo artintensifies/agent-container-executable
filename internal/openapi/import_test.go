@@ -44,3 +44,25 @@ func TestImportRejectsUnsupportedVersion(t *testing.T) {
 	if err := os.WriteFile(spec, []byte(`{"openapi":"2.0","paths":{"/health":{"get":{}}}}`), 0644); err != nil { t.Fatal(err) }
 	if err := Import(root, spec); err == nil { t.Fatal("expected unsupported OpenAPI version error") }
 }
+
+func TestImportPreservesDeveloperConfiguration(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "acx.toml"), []byte("name = \"sample\"\nformat_version = 1\n"), 0644); err != nil { t.Fatal(err) }
+	spec := filepath.Join(root, "openapi.json")
+	document := `{"openapi":"3.1.0","info":{"title":"Sample","version":"1.0.0"},"servers":[{"url":"http://127.0.0.1:3000"}],"paths":{"/health":{"get":{"operationId":"getHealth"}}}}`
+	if err := os.WriteFile(spec, []byte(document), 0644); err != nil { t.Fatal(err) }
+	if err := Import(root, spec); err != nil { t.Fatal(err) }
+
+	customCapabilities := "version: \"1.0\"\ncapabilities:\n  - name: getHealth\n    method: GET\n    path: /health\n    enabled: false\n"
+	customConnections := "version: \"1.0\"\nconnections:\n  api:\n    type: http\n    base_url: http://127.0.0.1:4321\n    auth:\n      bearer_token_env: CUSTOM_TOKEN\n"
+	customAgent := "version: \"1.0\"\nname: My Custom Agent\nprotocol: mcp\n"
+	customPolicy := "version: \"1.0\"\ndefault:\n  enabled: true\n  effect: deny\nrules: []\n"
+	for file, data := range map[string]string{"capabilities.yaml":customCapabilities, "connections.yaml":customConnections, "agent.yaml":customAgent, "policies.yaml":customPolicy} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(data), 0644); err != nil { t.Fatal(err) }
+	}
+	if err := Import(root, spec); err != nil { t.Fatal(err) }
+	for file, want := range map[string]string{"capabilities.yaml":"enabled: false", "connections.yaml":"127.0.0.1:4321", "agent.yaml":"My Custom Agent", "policies.yaml":"effect: deny"} {
+		raw, err := os.ReadFile(filepath.Join(root, file)); if err != nil { t.Fatal(err) }
+		if !strings.Contains(string(raw), want) { t.Errorf("%s lost developer configuration; wanted %q in %s", file, want, string(raw)) }
+	}
+}
