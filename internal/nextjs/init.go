@@ -325,6 +325,8 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 		"",
 		"Better Auth owns OAuth discovery, PKCE, authorization codes, token issuance and refresh. The page does not manually create or return a token; Claude receives the token through the OAuth token endpoint after authorization.",
 		"",
+		"CIMD is the recommended MCP client registration mechanism. If you must support older clients that still require Dynamic Client Registration, explicitly enable allowDynamicClientRegistration, allowUnauthenticatedClientRegistration and clientRegistrationDefaultApplicationType: infer on mcp(). Restrict default scopes and allowed resources; unauthenticated registration lets arbitrary internet clients register.",
+		"",
 		"ACX runtime:",
 		"- Issuer: %s",
 		"- MCP resource/audience: %s",
