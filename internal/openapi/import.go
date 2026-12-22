@@ -87,6 +87,7 @@ func Import(projectDir, specPath string) error {
 	source := strings.Replace(runtimeSource, "\t\"time\"\n)", "\t\"time\"\n\n\t\"gopkg.in/yaml.v3\"\n)", 1)
 	source = strings.Replace(source, "mux.HandleFunc(\"/mcp\", mcpHandler)", "mux.HandleFunc(\"/mcp\", policyMiddleware(mcpHandler))", 1)
 	source = strings.Replace(source, "for _,op:=range operations { tools=append(tools,toolDefinition(op)) }", "for _,op:=range operations { if capabilityEnabled(op.name) { tools=append(tools,toolDefinition(op)) } }", 1)
+	source = strings.Replace(source, `"name":"acx-openapi-runtime","version":"0.3.0"`, `"name":agentName(),"version":agentVersion()`, 1)
 	source = strings.Replace(source, `baseURL = strings.TrimRight(os.Getenv("ACX_API_BASE_URL"), "/")`, `baseURL = strings.TrimRight(os.Getenv("ACX_API_BASE_URL"), "/")
 	if baseURL == "" { baseURL = strings.TrimRight(connectionBaseURL(), "/") }`, 1)
 source = strings.Replace(source, `if len(servers) > 0 { baseURL = strings.TrimRight(str(obj(servers[0])["url"]), "/") }`, `if len(servers) > 0 { baseURL = strings.TrimRight(str(obj(servers[0])["url"]), "/") }
@@ -113,7 +114,9 @@ source = strings.Replace(source, `if len(servers) > 0 { baseURL = strings.TrimRi
 	title, _ := info["title"].(string)
 	if title == "" { title = filepath.Base(filepath.Clean(projectDir)) }
 	description, _ := info["description"].(string)
-	agent := map[string]any{"version":"1.0", "name":title, "protocol":"mcp", "description":description}
+	agentVersion, _ := info["version"].(string)
+	if agentVersion == "" { agentVersion = "1.0.0" }
+	agent := map[string]any{"format_version":"1.0", "name":title, "version":agentVersion, "protocol":"mcp", "description":description}
 	agentRaw, err := yaml.Marshal(agent)
 	if err != nil { return fmt.Errorf("encode agent manifest: %w", err) }
 	agentPath := filepath.Join(projectDir, "agent.yaml")
