@@ -148,6 +148,6 @@ source = strings.Replace(source, `if len(servers) > 0 { baseURL = strings.TrimRi
 	fmt.Printf("Imported OpenAPI %s: %d operations\n", version, count)
 	fmt.Println("Generated MCP tools from supported HTTP operations.")
 	fmt.Println("YAML policies are enforced before API execution.")
-	fmt.Println("Set ACX_API_BASE_URL and any required credentials before running.")
+	fmt.Println("Set ACX_API_BASE_URL only to override connections.yaml; provide upstream credentials through configured environment variables or an explicitly enabled auth bridge.")
 	return nil
 }
