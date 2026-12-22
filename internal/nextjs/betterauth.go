@@ -97,6 +97,31 @@ func ConfigureBetterAuth(root, acxDir string) (*BetterAuthIntegration, error) {
 	return integration, nil
 }
 
+
+func SetupBetterAuth(root string) (*BetterAuthIntegration, error) {
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	acxDir := filepath.Join(absolute, ".acx")
+	projectRoot := absolute
+	if filepath.Base(absolute) == ".acx" {
+		acxDir = absolute
+		projectRoot = filepath.Dir(absolute)
+	}
+	if _, err := os.Stat(filepath.Join(acxDir, "acx.toml")); err != nil {
+		return nil, fmt.Errorf("ACX project not found; run `acx nextjs` first")
+	}
+	integration, err := ConfigureBetterAuth(projectRoot, acxDir)
+	if err != nil {
+		return nil, err
+	}
+	if integration == nil {
+		return nil, fmt.Errorf("no Better Auth MCP provider detected; configure Better Auth with the @better-auth/mcp plugin first")
+	}
+	return integration, nil
+}
+
 func findBetterAuthConfig(root string) (string, string, error) {
 	candidates := []string{
 		"src/lib/auth.ts", "src/lib/auth.js", "src/lib/auth.tsx",
