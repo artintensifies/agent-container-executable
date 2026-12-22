@@ -285,7 +285,51 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	quotedScopes := make([]string, len(scopes))
 	for i, scope := range scopes { quotedScopes[i] = fmt.Sprintf("%q", scope) }
 	scopeArray := "[" + strings.Join(quotedScopes, ", ") + "]"
-	setup := fmt.Sprintf("ACX + Better Auth integration\n\nACX is the protected MCP resource server. Better Auth is the OAuth authorization server.\n\nConfigure Better Auth with jwt({ disableSettingJwtHeader: true }) and mcp({ loginPage: \"/sign-in\", consentPage: \"/consent\", resource: %q, scopes: %s, resources: [{ identifier: %q, name: \"ACX MCP\", allowedScopes: %s }] }). Keep your existing database adapter and plugins. The resource must exactly match ACX's configured audience. Disable the JWT plugin's /token route.\n\nDeveloper-owned pages:\n- /sign-in: authenticate the human user.\n- /consent: show the requesting AI client and requested scopes; allow approval or denial.\n\nBetter Auth owns OAuth discovery, authorization codes, PKCE, token issuance and refresh. Do not implement a custom token endpoint.\n\nACX runtime:\n- Issuer: %s\n- MCP resource/audience: %s\n- JWKS: %s\n\nACX verifies JWT signature, typ=at+jwt, issuer, audience, expiry, subject, authorized party and configured per-tool scopes. initialize, ping and tools/list remain public; tools/call requires a valid access token.\n\nPer-tool scope policy example:\n  rules:\n    - id: account-read\n      effect: allow\n      capabilities:\n        names: [get_account]\n      constraints:\n        required_scopes: [account:read]\n\nDo not forward the MCP access token to the upstream API. Configure a separate API credential for upstream execution. The MCP token is issued for ACX, not the downstream API.\n", resource, scopeArray, resource, scopeArray, issuer, resource, issuer+"/jwks")
+	setup := fmt.Sprintf(strings.Join([]string{
+		"ACX + Better Auth integration",
+		"",
+		"ACX is the MCP protected resource server. Better Auth is the OAuth authorization server.",
+		"",
+		"Install @better-auth/mcp and @better-auth/cimd in the Next.js application.",
+		"",
+		"Add these imports to your existing Better Auth configuration:",
+		"  import { jwt } from \"better-auth/plugins\";",
+		"  import { mcp } from \"@better-auth/mcp\";",
+		"  import { cimd } from \"@better-auth/cimd\";",
+		"  import { fetchClientMetadataResource } from \"@better-auth/cimd/node\";",
+		"",
+		"Register these plugins in the existing plugins array:",
+		"  jwt({ disableSettingJwtHeader: true }),",
+		"  mcp({ loginPage: \"/sign-in\", consentPage: \"/consent\", resource: %q, scopes: %s, resources: [{ identifier: %q, name: \"ACX MCP\", allowedScopes: %s }] }),",
+		"  cimd({ fetchClientMetadataResource, metadataProfile: \"mcp-2026-07-28\" }),",
+		"",
+		"At the Better Auth root config set disabledPaths: [\"/token\"]. Keep your existing database adapter and plugins. The resource must exactly match ACX's audience. For Prisma-backed OAuth provider schemas, run npx auth migrate or generate and apply the generated schema with your migration tool.",
+		"",
+		"Developer-owned pages:",
+		"- /sign-in: authenticate the human user.",
+		"- /consent: display the AI client and requested scopes; let the user approve or deny.",
+		"",
+		"Better Auth owns OAuth discovery, PKCE, authorization codes, token issuance and refresh. The page does not manually create or return a token; Claude receives the token through the OAuth token endpoint after authorization.",
+		"",
+		"ACX runtime:",
+		"- Issuer: %s",
+		"- MCP resource/audience: %s",
+		"- JWKS: %s",
+		"- Every protected tool call requires acx:execute.",
+		"",
+		"ACX verifies JWT signature, typ=at+jwt, issuer, audience, expiry, subject and authorized-party claim. initialize, ping and tools/list are public bootstrap operations; tools/call requires a valid access token.",
+		"",
+		"Per-tool scope policy example:",
+		"  rules:",
+		"    - id: account-read",
+		"      effect: allow",
+		"      capabilities:",
+		"        names: [get_account]",
+		"      constraints:",
+		"        required_scopes: [account:read]",
+		"",
+		"Do not forward the MCP access token to the upstream API. Configure a separate API credential for upstream execution. The MCP token is issued for ACX, not the downstream API.",
+	}, "\n"), resource, scopeArray, resource, scopeArray, issuer, resource, issuer+"/jwks")
 	setupPath := filepath.Join(appRoot, "ACX_BETTER_AUTH_SETUP.md")
 	if err := os.WriteFile(setupPath, []byte(setup), 0644); err != nil { return fmt.Errorf("write Better Auth setup guide: %w", err) }
 	specPath := filepath.Join(acxDir, "acx.openapi.json")
