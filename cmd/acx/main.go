@@ -23,6 +23,7 @@ func main() {
 		&cobra.Command{Use: "version", Short: "Display ACX version", Run: func(cmd *cobra.Command, args []string) { fmt.Printf("ACX %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH) }},
 		&cobra.Command{Use: "init [name]", Short: "Create a native MCP container project", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return project.InitInteractive(args) }},
 		&cobra.Command{Use: "nextjs", Short: "Generate an MCP container from the current Next.js project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { return nextjs.Init(".") }},
+		newAuthCommand(),
 		&cobra.Command{Use: "import [openapi-file]", Short: "Import an OpenAPI 3.x specification", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { projectPath := "."; if _, err := os.Stat(filepath.Join(".acx", "acx.toml")); err == nil { projectPath = ".acx" }; return openapi.Import(projectPath, args[0]) }},
 		&cobra.Command{Use: "validate [project]", Short: "Validate an ACX container project", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { resolved, err := resolveProject(args[0]); if err != nil { return err }; if err := project.Validate(resolved); err != nil { return err }; fmt.Println("ACX container project is valid."); return nil }},
 		newBuildCommand(),
@@ -65,4 +66,20 @@ func newServeCommand(version string) *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", 7000, "Local runtime server port")
 	cmd.Flags().StringVarP(&packagePath, "file", "f", "", "ACX package or directory to host")
 	return cmd
+}
+
+
+func newAuthCommand() *cobra.Command {
+	authCmd := &cobra.Command{Use: "auth", Short: "Configure authentication integrations"}
+	setupCmd := &cobra.Command{Use: "setup", Short: "Configure an authentication integration"}
+	setupCmd.AddCommand(&cobra.Command{
+		Use: "better-auth",
+		Short: "Enable Better Auth OAuth bearer forwarding",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return nextjs.SetupBetterAuth(".")
+		},
+	})
+	authCmd.AddCommand(setupCmd)
+	return authCmd
 }
