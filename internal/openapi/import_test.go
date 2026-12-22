@@ -24,6 +24,9 @@ func TestImportOpenAPIYAML(t *testing.T) {
 	if doc["openapi"] != "3.0.3" { t.Fatalf("unexpected OpenAPI version: %v", doc["openapi"]) }
 	entry, err := os.ReadFile(filepath.Join(root, "client", "capabilities", "main.go")); if err != nil { t.Fatal(err) }
 	if len(entry)==0 { t.Fatal("generated MCP entry point is empty") }
+	tidy := exec.Command("go", "mod", "tidy")
+	tidy.Dir = root
+	if output, err := tidy.CombinedOutput(); err != nil { t.Fatalf("generated module tidy failed: %v\n%s", err, output) }
 	cmd := exec.Command("go", "build", "-o", filepath.Join(root, "acx-test"), "./client/capabilities")
 	cmd.Dir = root
 	if output, err := cmd.CombinedOutput(); err != nil { t.Fatalf("generated MCP application did not compile: %v\n%s", err, output) }
