@@ -46,6 +46,20 @@ func Import(projectDir, specPath string) error {
 		}
 	}
 	if count == 0 { return fmt.Errorf("OpenAPI document contains no supported HTTP operations") }
+	capabilities := []any{}
+	for route, rawItem := range paths {
+		item, ok := rawItem.(map[string]any)
+		if !ok { continue }
+		for method, rawOperation := range item {
+			if !methods[strings.ToLower(method)] { continue }
+			op, ok := rawOperation.(map[string]any)
+			if !ok { continue }
+			name, _ := op["operationId"].(string)
+			if name == "" { name = strings.ToLower(method)+"_"+strings.Trim(route, "/"); name = strings.NewReplacer("/", "_", "{", "", "}", "").Replace(name) }
+			name = strings.NewReplacer(" ", "_", "-", "_", ".", "_").Replace(name)
+			capabilities = append(capabilities, map[string]any{"name":name, "method":strings.ToUpper(method), "path":route, "enabled":true, "description":op["summary"]})
+		}
+	}
 	normalized, err := json.MarshalIndent(document, "", "  ")
 	if err != nil { return fmt.Errorf("normalize OpenAPI document: %w", err) }
 	if err := os.WriteFile(filepath.Join(projectDir, "acx.openapi.json"), normalized, 0644); err != nil {
@@ -55,6 +69,7 @@ func Import(projectDir, specPath string) error {
 	if err := os.MkdirAll(filepath.Dir(entry), 0755); err != nil { return fmt.Errorf("create generated runtime directory: %w", err) }
 	source := strings.Replace(runtimeSource, "\t\"time\"\n)", "\t\"time\"\n\n\t\"gopkg.in/yaml.v3\"\n)", 1)
 	source = strings.Replace(source, "mux.HandleFunc(\"/mcp\", mcpHandler)", "mux.HandleFunc(\"/mcp\", policyMiddleware(mcpHandler))", 1)
+	source = strings.Replace(source, "for _,op:=range operations { tools=append(tools,toolDefinition(op)) }", "for _,op:=range operations { if capabilityEnabled(op.name) { tools=append(tools,toolDefinition(op)) } }", 1)
 	source += "\n" + policyRuntimeSource
 	if err := os.WriteFile(entry, []byte(source), 0644); err != nil {
 		return fmt.Errorf("write API runtime entry point: %w", err)
@@ -76,6 +91,23 @@ func Import(projectDir, specPath string) error {
 		moduleRaw = append(moduleRaw, []byte("\nrequire gopkg.in/yaml.v3 v3.0.1\n")...)
 		if err := os.WriteFile(module, moduleRaw, 0644); err != nil { return fmt.Errorf("add YAML policy dependency: %w", err) }
 	}
+	info, _ := document["info"].(map[string]any)
+	title, _ := info["title"].(string)
+	if title == "" { title = filepath.Base(filepath.Clean(projectDir)) }
+	description, _ := info["description"].(string)
+	agent := map[string]any{"version":"1.0", "name":title, "protocol":"mcp", "description":description}
+	agentRaw, err := yaml.Marshal(agent)
+	if err != nil { return fmt.Errorf("encode agent manifest: %w", err) }
+	if err := os.WriteFile(filepath.Join(projectDir, "agent.yaml"), agentRaw, 0644); err != nil { return fmt.Errorf("write agent manifest: %w", err) }
+	serverURL := ""
+	if servers, ok := document["servers"].([]any); ok && len(servers) > 0 { if server, ok := servers[0].(map[string]any); ok { serverURL, _ = server["url"].(string) } }
+	connection := map[string]any{"version":"1.0", "connections":map[string]any{"api":map[string]any{"type":"http", "base_url":serverURL, "auth":map[string]any{"bearer_token_env":"ACX_API_TOKEN", "api_key_env":"ACX_API_KEY"}}}}
+	connectionRaw, err := yaml.Marshal(connection)
+	if err != nil { return fmt.Errorf("encode connection manifest: %w", err) }
+	if err := os.WriteFile(filepath.Join(projectDir, "connections.yaml"), connectionRaw, 0644); err != nil { return fmt.Errorf("write connection manifest: %w", err) }
+	capabilityRaw, err := yaml.Marshal(map[string]any{"version":"1.0", "capabilities":capabilities})
+	if err != nil { return fmt.Errorf("encode capabilities manifest: %w", err) }
+	if err := os.WriteFile(filepath.Join(projectDir, "capabilities.yaml"), capabilityRaw, 0644); err != nil { return fmt.Errorf("write capabilities manifest: %w", err) }
 	policyPath := filepath.Join(projectDir, "policies.yaml")
 	if _, err := os.Stat(policyPath); os.IsNotExist(err) {
 		defaultPolicy := "version: \"1.0\"\n\ndefault:\n  enabled: true\n  effect: allow\n\nrules:\n  - id: protect-delete\n    effect: deny\n    capabilities:\n      methods: [DELETE]\n"
