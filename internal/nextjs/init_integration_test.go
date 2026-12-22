@@ -40,7 +40,7 @@ func TestInitPrefersExistingOpenAPI(t *testing.T) {
 }
 
 
-func TestInitDetectsBetterAuthMCPAndEnablesBearerForwarding(t *testing.T) {
+func TestInitDetectsBetterAuthMCPWithoutImplicitlyForwardingBearer(t *testing.T) {
 	root := t.TempDir()
 	pkg := `{"dependencies":{"next":"16.0.0","better-auth":"1.4.0","@better-auth/mcp":"1.4.0"}}`
 	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(pkg), 0644); err != nil { t.Fatal(err) }
@@ -56,8 +56,8 @@ export const auth = betterAuth({ plugins: [mcp({ resource: "https://api.example.
 	if err := Init(root); err != nil { t.Fatal(err) }
 	connections, err := os.ReadFile(filepath.Join(root, ".acx", "connections.yaml"))
 	if err != nil { t.Fatal(err) }
-	if !strings.Contains(string(connections), "forward_incoming_bearer: true") {
-		t.Fatalf("Better Auth MCP was detected but bearer forwarding was not enabled: %s", connections)
+	if !strings.Contains(string(connections), "forward_incoming_bearer: false") {
+		t.Fatalf("Better Auth MCP detection must not implicitly enable token forwarding: %s", connections)
 	}
 	runtimeSource, err := os.ReadFile(filepath.Join(root, ".acx", "client", "capabilities", "main.go"))
 	if err != nil { t.Fatal(err) }
