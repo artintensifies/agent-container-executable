@@ -179,8 +179,6 @@ func containsPolicyValue(values []string, value string) bool {
 	for _, candidate := range values { if strings.EqualFold(candidate, value) { return true } }
 	return false
 }
-`
-
 
 func oauthEnabled() bool {
 	return str(activeAuth["provider"]) == "better-auth" && oauthIssuer() != "" && oauthResource() != ""
@@ -537,3 +535,4 @@ func numericClaim(value any) (float64, bool) {
 		return 0, false
 	}
 }
+`
