@@ -5,6 +5,7 @@ package openapi
 const policyRuntimeSource = `
 var activeAgent map[string]any
 var activeConnections map[string]any
+var activeAuth map[string]any
 var capabilityConfig = map[string]bool{}
 var capabilityConfigLoaded bool
 
@@ -22,6 +23,7 @@ func init() {
 	connectionRaw, connectionErr := os.ReadFile("connections.yaml")
 	if connectionErr == nil {
 		if err := yaml.Unmarshal(connectionRaw, &activeConnections); err != nil { fatal(fmt.Errorf("parse connections.yaml: %w", err)) }
+		activeAuth = obj(activeConnections["auth"])
 	} else if !os.IsNotExist(connectionErr) { fatal(fmt.Errorf("read connections.yaml: %w", connectionErr)) }
 
 	capabilityRaw, capabilityErr := os.ReadFile("capabilities.yaml")
@@ -71,7 +73,7 @@ func policyMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		if json.Unmarshal(raw, &request) == nil && str(request["method"]) == "tools/call" {
 			params := obj(request["params"])
 			name := str(params["name"])
-			if err := authorizeCapability(name); err != nil {
+			if err := authorizeCapability(name, r.Header.Get("Authorization")); err != nil {
 				writeJSON(w, http.StatusOK, map[string]any{
 					"jsonrpc":"2.0", "id":request["id"],
 					"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":"ACX policy denied execution: "+err.Error()}}},
@@ -132,7 +134,7 @@ func capabilityEnabled(name string) bool {
 	return true
 }
 
-func authorizeCapability(name string) error {
+func authorizeCapability(name, inboundAuthorization string) error {
 	if !capabilityEnabled(name) { return fmt.Errorf("capability %q is disabled by capability or policy configuration", name) }
 	defaults := obj(activePolicy["default"])
 	if enabled, ok := defaults["enabled"].(bool); ok && !enabled { return fmt.Errorf("capabilities are disabled by default policy") }
@@ -146,7 +148,7 @@ func authorizeCapability(name string) error {
 		if enabled, ok := rule["enabled"].(bool); ok && !enabled { return fmt.Errorf("capability disabled by rule %q", ruleID) }
 		if str(rule["effect"]) == "deny" { return fmt.Errorf("denied by rule %q", ruleID) }
 		constraints := obj(rule["constraints"])
-		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" {
+		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" && !strings.HasPrefix(inboundAuthorization, "Bearer ") {
 			return fmt.Errorf("rule %q requires API authentication credentials", ruleID)
 		}
 		return nil
@@ -178,3 +180,82 @@ func containsPolicyValue(values []string, value string) bool {
 	return false
 }
 `
+
+
+func oauthEnabled() bool {
+	return str(activeAuth["provider"]) == "better-auth" && oauthIssuer() != "" && oauthResource() != ""
+}
+
+func oauthIssuer() string {
+	return strings.TrimRight(str(activeAuth["issuer"]), "/")
+}
+
+func oauthResource() string {
+	return str(activeAuth["resource"])
+}
+
+func oauthScopes() []string {
+	return stringList(activeAuth["scopes"])
+}
+
+func forwardBearerTokenEnabled() bool {
+	enabled, _ := activeAuth["forward_bearer_token"].(bool)
+	return enabled
+}
+
+func oauthResourceMetadataHandler(w http.ResponseWriter, r *http.Request) {
+	if !oauthEnabled() {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"resource": oauthResource(),
+		"authorization_servers": []string{oauthIssuer()},
+		"scopes_supported": oauthScopes(),
+		"bearer_methods_supported": []string{"header"},
+	})
+}
+
+func oauthMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !oauthEnabled() || r.Method != http.MethodPost {
+			next(w, r)
+			return
+		}
+		authorization := strings.TrimSpace(r.Header.Get("Authorization"))
+		if !strings.HasPrefix(authorization, "Bearer ") || strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer ")) == "" {
+			metadataURL := oauthResourceMetadataURL(r)
+			challenge := fmt.Sprintf("Bearer resource_metadata=%q", metadataURL)
+			if scopes := oauthScopes(); len(scopes) > 0 {
+				challenge += fmt.Sprintf(", scope=%q", strings.Join(scopes, " "))
+			}
+			w.Header().Set("WWW-Authenticate", challenge)
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error": "unauthorized",
+				"error_description": "A Better Auth OAuth access token is required.",
+			})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func oauthResourceMetadataURL(r *http.Request) string {
+	base := strings.TrimRight(os.Getenv("ACX_PUBLIC_URL"), "/")
+	if base == "" {
+		scheme := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+		if scheme == "" {
+			if r.TLS != nil {
+				scheme = "https"
+			} else {
+				scheme = "http"
+			}
+		}
+		host := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0])
+		if host == "" {
+			host = r.Host
+		}
+		base = scheme + "://" + host
+	}
+	return base + "/.well-known/oauth-protected-resource/mcp"
+}
