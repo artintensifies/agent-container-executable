@@ -1,18 +1,69 @@
 # ACX - AI Container Execution
 
-ACX packages API-backed applications and MCP tools into portable .acx artifacts. It includes a CLI, an MCP container host, and an OpenAPI importer.
+ACX turns application API contracts into portable MCP containers. The first framework integration is Next.js.
 
-## OpenAPI API container
+## Next.js to MCP
 
-    acx init my-website
-    cd my-website
-    acx import .\\openapi.yaml
-    $env:ACX_API_BASE_URL = "https://api.example.com"
+Run ACX from the root of a Next.js project:
+
+    acx nextjs
+    acx dev
+
+ACX creates an isolated `.acx/` directory inside the Next.js project. It first looks for an existing OpenAPI document at common locations such as `openapi.json`, `openapi.yaml`, `docs/openapi.json`, and `public/openapi.json`.
+
+If no document exists, ACX scans Next.js App Router API route handlers (`app/api/**/route.ts`) and Pages Router API handlers (`pages/api/**`) and generates an OpenAPI 3.1 document. Static discovery identifies exported App Router methods and explicit Pages Router method checks. Inferred request schemas are marked as unknown rather than presented as verified schemas.
+
+The generated ACX project contains:
+
+    .acx/
+      acx.toml
+      acx.openapi.json
+      openapi.generated.json   # only when ACX generated the contract
+      policies.yaml
+      go.mod
+      client/capabilities/main.go
+
+Every supported OpenAPI operation is registered as an MCP tool. The default policy enables capabilities and denies DELETE operations until a developer changes the policy.
+
+The Next.js API must be running and reachable. The generated OpenAPI server defaults to `http://127.0.0.1:3000`. Override it at runtime:
+
+    $env:ACX_API_BASE_URL = "http://127.0.0.1:3000"
     $env:ACX_API_TOKEN = "your-runtime-token"
+    acx dev
+
+The MCP server listens at:
+
+    http://127.0.0.1:7000/mcp
+
+Health endpoints are `/healthz` and `/readyz`. Add the MCP URL to Claude or another compatible MCP client.
+
+## YAML policies
+
+The generated `policies.yaml` is evaluated by the MCP runtime before a capability can execute.
+
+    version: "1.0"
+
+    default:
+      enabled: true
+      effect: allow
+
+    rules:
+      - id: protect-delete
+        effect: deny
+        capabilities:
+          methods: [DELETE]
+
+Rules can match capability names, HTTP methods, and exact API paths. They can also disable a matching capability or require API credentials. Rules are evaluated in file order; the first matching rule decides. If no rule matches, the default effect applies. A capability being registered does not mean every call is authorized.
+
+## OpenAPI import
+
+For an existing ACX project:
+
+    acx import .\openapi.yaml
     acx validate .
     acx dev
 
-The OpenAPI importer generates MCP tool definitions from supported HTTP operations. The generated application exposes its MCP endpoint at http://127.0.0.1:7000/mcp, plus /healthz and /readyz.
+OpenAPI 3.0 and 3.1 JSON/YAML are supported. Credentials are supplied at runtime and are never copied into the `.acx` artifact.
 
 ## Native MCP container
 
@@ -22,28 +73,19 @@ The OpenAPI importer generates MCP tool definitions from supported HTTP operatio
     acx build .
     acx serve
 
-The native MCP host discovers the container's tools and exposes them over Streamable HTTP at http://127.0.0.1:7000/mcp. Health endpoints are /healthz and /readyz. Select a package explicitly with acx serve --file weather.acx if multiple packages exist.
+Native MCP containers can expose their own tools over Streamable HTTP at `http://127.0.0.1:7000/mcp`.
 
 ## Build and run
 
     acx build . --os windows --arch amd64
-    acx inspect .\\my-website.acx
-    acx run .\\my-website.acx
+    acx inspect .\my-website.acx
+    acx run .\my-website.acx
 
 Each build currently targets one OS/architecture. The receiving machine needs a compatible ACX CLI/runtime. Multi-platform single-artifact execution is not implemented yet.
 
-## Runtime configuration
-
-- ACX_API_BASE_URL overrides the first OpenAPI servers[].url.
-- ACX_API_TOKEN is sent as Authorization: Bearer ...
-- ACX_API_KEY is sent as X-API-Key: ...
-- ACX_LISTEN_ADDR changes the OpenAPI app listen address (default 127.0.0.1:7000).
-
-Credentials are supplied at runtime and are not copied into the .acx artifact.
-
 ## Current limits
 
-OpenAPI 3.0/3.1 YAML and JSON are supported. Advanced $ref resolution, OAuth flows, multipart uploads, per-operation security policies, and complete JSON Schema validation are not implemented. The .acx archive is a packaging format, not an OS security boundary. The native MCP host binds to loopback and has no remote authentication. Only run trusted packages.
+Next.js discovery is static and intentionally conservative. It does not execute application code, resolve arbitrary re-export chains, or infer complete request/response schemas from TypeScript types. Existing OpenAPI is preferred when available. Advanced OpenAPI `$ref` resolution, OAuth flows, multipart uploads, and complete JSON Schema validation are not implemented. The `.acx` archive is a packaging format, not an OS security boundary. Only run trusted packages.
 
 ## Development
 
