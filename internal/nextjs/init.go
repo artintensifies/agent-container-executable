@@ -71,7 +71,7 @@ func Init(root string) error {
 	if detectBetterAuthMCP(root) {
 		fmt.Println("Detected Better Auth MCP. Configure ACX resource verification with 'acx auth setup better-auth --issuer <issuer> --resource <public-mcp-url>'.")
 	} else if detectBetterAuth(root) {
-		fmt.Println("Better Auth detected, but its MCP OAuth plugin was not found. Agent OAuth forwarding is not enabled.")
+		fmt.Println("Better Auth detected, but @better-auth/mcp is not configured. Run acx auth setup better-auth to generate the required OAuth integration guide.")
 	}
 	policies := `version: "1.0"
 
@@ -255,7 +255,7 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 		if _, statErr := os.Stat(filepath.Join(abs, "acx.toml")); statErr == nil { appRoot = filepath.Dir(abs) } else { acxDir = filepath.Join(abs, ".acx") }
 	} else { appRoot = filepath.Dir(abs) }
 	if _, err := os.Stat(filepath.Join(acxDir, "acx.toml")); err != nil { return fmt.Errorf("ACX project not found; run 'acx nextjs' first") }
-	if !detectBetterAuthMCP(appRoot) { return fmt.Errorf("Better Auth MCP plugin not detected; configure @better-auth/mcp and mcp({...}) first") }
+	if !detectBetterAuth(appRoot) { return fmt.Errorf("Better Auth package not detected; install better-auth in the Next.js application first") }
 	if issuer == "" { issuer = strings.TrimRight(os.Getenv("BETTER_AUTH_URL"), "/") }
 	if resource == "" { resource = os.Getenv("ACX_MCP_RESOURCE") }
 	if resource == "" { resource = "http://127.0.0.1:7000/mcp" }
@@ -291,6 +291,7 @@ func SetupBetterAuth(root, issuer, resource string, scopes []string) error {
 	specPath := filepath.Join(acxDir, "acx.openapi.json")
 	if _, err := os.Stat(specPath); err != nil { return fmt.Errorf("ACX OpenAPI document not found: %w", err) }
 	if err := openapi.Import(acxDir, specPath); err != nil { return err }
+	if detectBetterAuthMCP(appRoot) { fmt.Println("Existing Better Auth MCP plugin detected.") } else { fmt.Println("Better Auth detected. Follow the generated guide to add @better-auth/mcp and its OAuth configuration.") }
 	fmt.Println("Better Auth OAuth resource verification configured.")
 	fmt.Printf("Issuer: %s\nMCP resource: %s\n", issuer, resource)
 	fmt.Printf("Generated developer setup guide: %s\n", setupPath)
