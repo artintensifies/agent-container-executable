@@ -140,7 +140,10 @@ func hasBearerHeader(value string) bool { return strings.HasPrefix(strings.ToLow
 func safeCustomHeader(name string) bool {
 	key:=strings.ToLower(strings.TrimSpace(name))
 	if key=="" || key=="authorization" || key=="proxy-authorization" || key=="cookie" || key=="set-cookie" || key=="host" || key=="content-length" || key=="connection" || key=="transfer-encoding" || key=="upgrade" || key=="dpop" { return false }
-	return !strings.HasPrefix(key,"proxy-") && !strings.HasPrefix(key,"sec-") && !strings.HasPrefix(key,"x-forwarded-")
+	for _, ch := range key {
+		if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') { return false }
+	}
+	return !strings.HasPrefix(key,"proxy-") && !strings.HasPrefix(key,"sec-") && !strings.HasPrefix(key,"x-forwarded-") && !strings.HasPrefix(key,"x-internal-") && !strings.HasPrefix(key,"x-acx-")
 }
 func execute(ctx context.Context,op operation,args map[string]any,incomingAuthorization string)(string,error) {
 	path:=op.path
@@ -151,11 +154,12 @@ func execute(ctx context.Context,op operation,args map[string]any,incomingAuthor
 	headers:=http.Header{}
 	for _,p:=range op.parameters {
 		name,where:=str(p["name"]),str(p["in"]); value,ok:=args[name]; if !ok { continue }
-		switch where { case "query": q.Set(name,fmt.Sprint(value)); case "header": headers.Set(name,fmt.Sprint(value)) }
+		switch where { case "query": q.Set(name,fmt.Sprint(value)); case "header": if !safeCustomHeader(name) { return "",fmt.Errorf("header %q is managed by ACX and cannot be set through tool arguments",name) }; headers.Set(name,fmt.Sprint(value)) }
 	}
 	for name,value:=range obj(args["headers"]) {
 		if !safeCustomHeader(name) { return "",fmt.Errorf("header %q cannot be set through tool arguments",name) }
 		text,ok:=value.(string); if !ok { return "",fmt.Errorf("header %q must have a string value",name) }
+		if strings.ContainsAny(text,"\r\n") { return "",fmt.Errorf("header %q contains invalid newline characters",name) }
 		headers.Set(name,text)
 	}
 	u.RawQuery=q.Encode()
