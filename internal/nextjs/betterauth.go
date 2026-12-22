@@ -38,7 +38,7 @@ func DetectBetterAuth(root string) (*BetterAuthIntegration, error) {
 	if err != nil {
 		return nil, err
 	}
-	if authFile == "" || !strings.Contains(source, "mcp(") {
+	if authFile == "" || !mcpCallPattern.MatchString(source) {
 		return nil, nil
 	}
 
@@ -134,7 +134,7 @@ func findBetterAuthConfig(root string) (string, string, error) {
 		raw, err := os.ReadFile(path)
 		if err == nil {
 			source := string(raw)
-			if strings.Contains(source, "betterAuth") && strings.Contains(source, "mcp(") {
+			if strings.Contains(source, "betterAuth") && mcpCallPattern.MatchString(source) {
 				return path, source, nil
 			}
 		} else if !os.IsNotExist(err) {
