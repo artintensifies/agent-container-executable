@@ -94,3 +94,44 @@ Next.js discovery is static and intentionally conservative. It does not execute 
 
     go test ./...
     go build ./cmd/acx
+
+
+## Better Auth OAuth forwarding
+
+When `acx nextjs` detects a Next.js project that already registers Better Auth's
+`mcp()` plugin from `@better-auth/mcp`, it enables
+`connections.api.auth.forward_incoming_bearer` automatically. ACX forwards the
+Bearer access token supplied by the MCP client to the upstream Next.js API. The
+application's Better Auth integration remains responsible for validating the
+token, its audience, scopes, expiry, and the user's permissions.
+
+For an existing ACX project, run:
+
+```powershell
+acx auth setup better-auth
+```
+
+This command requires the Better Auth MCP plugin to already be configured in the
+Next.js application. It updates only the ACX connection setting and regenerates
+the embedded runtime; it does not alter the application's authentication
+configuration or database.
+
+ACX never stores or logs the incoming access token. It is forwarded per request
+only when `forward_incoming_bearer: true` is set. Explicit upstream
+`ACX_API_TOKEN` credentials remain available as a fallback. Tool calls may
+supply additional non-sensitive request headers through a `headers` object;
+authorization, cookies, host, and transport headers cannot be overridden.
+
+For example, an API that requires an organization context can receive it as:
+
+```json
+{
+  "headers": {
+    "x-lazuli-organization-id": "YOUR_ORGANIZATION_ID"
+  }
+}
+```
+
+The ACX development runtime logs tool names, upstream methods, paths, status
+codes, durations, and whether a bearer credential was present. It never logs
+credential values.
