@@ -105,6 +105,12 @@ Bearer access token supplied by the MCP client to the upstream Next.js API. The
 application's Better Auth integration remains responsible for validating the
 token, its audience, scopes, expiry, and the user's permissions.
 
+This does not convert OAuth access tokens into Better Auth browser sessions. API
+routes protected only by session cookies must be updated to accept and validate
+OAuth bearer tokens (for example, through Better Auth's MCP token verification
+helpers). Routes that already validate MCP OAuth tokens work without further
+changes.
+
 For an existing ACX project, run:
 
 ```powershell
