@@ -23,13 +23,14 @@ func main() {
 		&cobra.Command{Use: "version", Short: "Display ACX version", Run: func(cmd *cobra.Command, args []string) { fmt.Printf("ACX %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH) }},
 		&cobra.Command{Use: "init [name]", Short: "Create a native MCP container project", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return project.InitInteractive(args) }},
 		&cobra.Command{Use: "nextjs", Short: "Generate an MCP container from the current Next.js project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { return nextjs.Init(".") }},
+		newAuthCommand(),
 		&cobra.Command{Use: "import [openapi-file]", Short: "Import an OpenAPI 3.x specification", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { projectPath := "."; if _, err := os.Stat(filepath.Join(".acx", "acx.toml")); err == nil { projectPath = ".acx" }; return openapi.Import(projectPath, args[0]) }},
 		&cobra.Command{Use: "validate [project]", Short: "Validate an ACX container project", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { resolved, err := resolveProject(args[0]); if err != nil { return err }; if err := project.Validate(resolved); err != nil { return err }; fmt.Println("ACX container project is valid."); return nil }},
 		newBuildCommand(),
 		&cobra.Command{Use: "inspect [file]", Short: "Inspect an ACX container", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return packaging.Inspect(args[0]) }},
 		&cobra.Command{Use: "run [file]", Short: "Run an ACX application directly", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return acxruntime.Run(args[0]) }},
 		newServeCommand(version),
-		&cobra.Command{Use: "dev", Short: "Build and run the current ACX project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { name := filepath.Base(filepath.Clean(".")); output := name + ".acx"; if err := buildProject(".", output, runtime.GOOS, runtime.GOARCH); err != nil { return err }; return acxruntime.Run(output) }},
+		&cobra.Command{Use: "dev", Short: "Build and run the current ACX project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { output, err := defaultBuildOutput("."); if err != nil { return err }; if err := buildProject(".", output, runtime.GOOS, runtime.GOARCH); err != nil { return err }; return acxruntime.Run(output) }},
 	)
 	if err := root.Execute(); err != nil { fmt.Fprintln(os.Stderr, "Error:", err); os.Exit(1) }
 }
@@ -52,8 +53,13 @@ func resolveProject(projectPath string) (string, error) {
 func buildProject(projectPath, outputPath, targetOS, targetArch string) error {
 	resolved, err := resolveProject(projectPath)
 	if err != nil { return err }
-	if outputPath == "" && filepath.Base(resolved) == ".acx" {
-		outputPath = filepath.Join(filepath.Dir(resolved), filepath.Base(filepath.Dir(resolved))+".acx")
+	if outputPath == "" {
+		absResolved, absErr := filepath.Abs(resolved)
+		if absErr != nil { return absErr }
+		if filepath.Base(absResolved) == ".acx" {
+			projectRoot := filepath.Dir(absResolved)
+			outputPath = filepath.Join(filepath.Dir(projectRoot), filepath.Base(projectRoot)+".acx")
+		}
 	}
 	return packaging.Build(resolved, outputPath, targetOS, targetArch)
 }
@@ -65,4 +71,31 @@ func newServeCommand(version string) *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", 7000, "Local runtime server port")
 	cmd.Flags().StringVarP(&packagePath, "file", "f", "", "ACX package or directory to host")
 	return cmd
+}
+
+
+func newAuthCommand() *cobra.Command {
+	authCmd := &cobra.Command{Use: "auth", Short: "Configure authentication integrations"}
+	setupCmd := &cobra.Command{Use: "setup", Short: "Configure an authentication integration"}
+	setupCmd.AddCommand(&cobra.Command{
+		Use: "better-auth",
+		Short: "Enable Better Auth OAuth bearer forwarding",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return nextjs.SetupBetterAuth(".")
+		},
+	})
+	authCmd.AddCommand(setupCmd)
+	return authCmd
+}
+
+
+func defaultBuildOutput(projectPath string) (string, error) {
+	resolved, err := resolveProject(projectPath)
+	if err != nil { return "", err }
+	absResolved, err := filepath.Abs(resolved)
+	if err != nil { return "", err }
+	if filepath.Base(absResolved) != ".acx" { return "", nil }
+	projectRoot := filepath.Dir(absResolved)
+	return filepath.Join(filepath.Dir(projectRoot), filepath.Base(projectRoot)+".acx"), nil
 }

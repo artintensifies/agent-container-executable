@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/artintensifies/acx/internal/openapi"
+	"gopkg.in/yaml.v3"
 )
 
 var (
@@ -65,6 +66,11 @@ func Init(root string) error {
 	if err := openapi.Import(acxDir, specPath); err != nil {
 		_ = os.RemoveAll(acxDir)
 		return err
+	}
+	if detectBetterAuthMCP(root) {
+		fmt.Println("Detected Better Auth MCP. Use 'acx auth setup better-auth' only when the upstream API accepts the same resource-bound OAuth token; otherwise use OAuth token exchange.")
+	} else if detectBetterAuth(root) {
+		fmt.Println("Better Auth detected, but its MCP OAuth plugin was not found. Agent OAuth forwarding is not enabled.")
 	}
 	policies := `version: "1.0"
 
@@ -234,4 +240,92 @@ func operationName(method, route string) string {
 	name := strings.ToLower(method) + "_" + strings.Trim(route, "/")
 	name = strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_", ".", "_").Replace(name)
 	return name
+}
+
+
+// SetupBetterAuth enables pass-through of the OAuth bearer token supplied by an
+// MCP client. The upstream Better Auth-protected API remains responsible for
+// validating the token, its audience, scopes, and user permissions.
+func SetupBetterAuth(root string) error {
+	abs, err := filepath.Abs(root)
+	if err != nil { return err }
+	acxDir := abs
+	appRoot := abs
+	if filepath.Base(abs) != ".acx" {
+		if _, statErr := os.Stat(filepath.Join(abs, "acx.toml")); statErr == nil {
+			appRoot = filepath.Dir(abs)
+		} else {
+			acxDir = filepath.Join(abs, ".acx")
+		}
+	} else {
+		appRoot = filepath.Dir(abs)
+	}
+	if _, err := os.Stat(filepath.Join(acxDir, "acx.toml")); err != nil {
+		return fmt.Errorf("ACX project not found; run this command from the Next.js project root or its .acx directory")
+	}
+	if !detectBetterAuthMCP(appRoot) {
+		return fmt.Errorf("Better Auth MCP plugin configuration was not detected; expected an auth configuration importing @better-auth/mcp and registering mcp({...})")
+	}
+	if err := setIncomingBearerForwarding(acxDir); err != nil { return err }
+	specPath := filepath.Join(acxDir, "acx.openapi.json")
+	if _, err := os.Stat(specPath); err != nil { return fmt.Errorf("ACX OpenAPI document not found: %w", err) }
+	if err := openapi.Import(acxDir, specPath); err != nil { return err }
+	fmt.Println("Better Auth OAuth bearer forwarding enabled.")
+	fmt.Println("WARNING: the upstream API must intentionally accept the same resource-bound token issued for this MCP resource.")
+	fmt.Println("ACX forwards the token per request; it does not store it. Use OAuth token exchange when the downstream API has a different audience.")
+	return nil
+}
+
+func detectBetterAuth(root string) bool {
+	raw, err := os.ReadFile(filepath.Join(root, "package.json"))
+	if err != nil { return false }
+	var pkg struct {
+		Dependencies map[string]string `json:"dependencies"`
+		DevDependencies map[string]string `json:"devDependencies"`
+	}
+	if json.Unmarshal(raw, &pkg) != nil { return false }
+	_, dep := pkg.Dependencies["better-auth"]
+	_, dev := pkg.DevDependencies["better-auth"]
+	return dep || dev
+}
+
+func detectBetterAuthMCP(root string) bool {
+	if !detectBetterAuth(root) { return false }
+	importRE := regexp.MustCompile(`(?m)from\s*["']@better-auth/mcp["']`)
+	callRE := regexp.MustCompile(`\bmcp\s*\(`)
+	found := false
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil { return walkErr }
+		if entry.IsDir() {
+			switch entry.Name() { case ".git", ".next", ".acx", "node_modules", "dist", "build", "coverage": return filepath.SkipDir }
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(path))
+		switch ext { case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs": default: return nil }
+		raw, err := os.ReadFile(path)
+		if err != nil { return nil }
+		source := string(raw)
+		if importRE.MatchString(source) && callRE.MatchString(source) { found = true; return filepath.SkipAll }
+		return nil
+	})
+	return found
+}
+
+func setIncomingBearerForwarding(acxDir string) error {
+	path := filepath.Join(acxDir, "connections.yaml")
+	raw, err := os.ReadFile(path)
+	if err != nil { return fmt.Errorf("read ACX connections.yaml: %w", err) }
+	var document map[string]any
+	if err := yaml.Unmarshal(raw, &document); err != nil { return fmt.Errorf("parse ACX connections.yaml: %w", err) }
+	connections, ok := document["connections"].(map[string]any)
+	if !ok { connections = map[string]any{}; document["connections"] = connections }
+	api, ok := connections["api"].(map[string]any)
+	if !ok { api = map[string]any{}; connections["api"] = api }
+	auth, ok := api["auth"].(map[string]any)
+	if !ok { auth = map[string]any{}; api["auth"] = auth }
+	auth["forward_incoming_bearer"] = true
+	updated, err := yaml.Marshal(document)
+	if err != nil { return fmt.Errorf("encode ACX connections.yaml: %w", err) }
+	if err := os.WriteFile(path, updated, 0644); err != nil { return fmt.Errorf("update ACX connections.yaml: %w", err) }
+	return nil
 }
