@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,8 +23,12 @@ func TestImportOpenAPIYAML(t *testing.T) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil { t.Fatal(err) }
 	if doc["openapi"] != "3.0.3" { t.Fatalf("unexpected OpenAPI version: %v", doc["openapi"]) }
+	for _, rel := range []string{"agent.yaml", "connections.yaml", "capabilities.yaml", "policies.yaml"} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err != nil { t.Errorf("expected generated architecture file %s: %v", rel, err) }
+	}
 	entry, err := os.ReadFile(filepath.Join(root, "client", "capabilities", "main.go")); if err != nil { t.Fatal(err) }
 	if len(entry)==0 { t.Fatal("generated MCP entry point is empty") }
+	if !strings.Contains(string(entry), "policyMiddleware(mcpHandler)") || !strings.Contains(string(entry), "capabilityEnabled(op.name)") { t.Fatal("generated MCP runtime is missing capability or policy enforcement") }
 	tidy := exec.Command("go", "mod", "tidy")
 	tidy.Dir = root
 	if output, err := tidy.CombinedOutput(); err != nil { t.Fatalf("generated module tidy failed: %v\n%s", err, output) }
