@@ -93,7 +93,7 @@ func agentName() string {
 
 func agentVersion() string {
 	if version := str(activeAgent["version"]); version != "" { return version }
-	return "0.3.0"
+	return "0.4.0"
 }
 
 func connectionBaseURL() string {
