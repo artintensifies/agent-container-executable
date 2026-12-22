@@ -248,20 +248,18 @@ func inboundBearerToken(header string) string {
 }
 
 func oauthResourceMetadataURL(r *http.Request) string {
+	if resourceURL, err := url.Parse(oauthResource()); err == nil && resourceURL.IsAbs() && resourceURL.Host != "" {
+		metadataPath := "/.well-known/oauth-protected-resource" + strings.TrimRight(resourceURL.EscapedPath(), "/")
+		return resourceURL.Scheme + "://" + resourceURL.Host + metadataPath
+	}
 	base := strings.TrimRight(os.Getenv("ACX_PUBLIC_URL"), "/")
 	if base == "" {
 		scheme := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
 		if scheme == "" {
-			if r.TLS != nil {
-				scheme = "https"
-			} else {
-				scheme = "http"
-			}
+			if r.TLS != nil { scheme = "https" } else { scheme = "http" }
 		}
 		host := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0])
-		if host == "" {
-			host = r.Host
-		}
+		if host == "" { host = r.Host }
 		base = scheme + "://" + host
 	}
 	return base + "/.well-known/oauth-protected-resource/mcp"
