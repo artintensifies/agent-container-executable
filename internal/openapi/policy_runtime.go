@@ -3,6 +3,7 @@ package openapi
 // policyRuntimeSource is appended to generated API containers. It enforces
 // the developer-authored YAML policy before an MCP tool call reaches the API.
 const policyRuntimeSource = `
+var activeAgent map[string]any
 var activeConnections map[string]any
 var capabilityConfig = map[string]bool{}
 var capabilityConfigLoaded bool
@@ -13,6 +14,11 @@ var activePolicy = map[string]any{
 }
 
 func init() {
+	agentRaw, agentErr := os.ReadFile("agent.yaml")
+	if agentErr == nil {
+		if err := yaml.Unmarshal(agentRaw, &activeAgent); err != nil { fatal(fmt.Errorf("parse agent.yaml: %w", err)) }
+	} else if !os.IsNotExist(agentErr) { fatal(fmt.Errorf("read agent.yaml: %w", agentErr)) }
+
 	connectionRaw, connectionErr := os.ReadFile("connections.yaml")
 	if connectionErr == nil {
 		if err := yaml.Unmarshal(connectionRaw, &activeConnections); err != nil { fatal(fmt.Errorf("parse connections.yaml: %w", err)) }
@@ -76,6 +82,16 @@ func policyMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		next(w, r)
 	}
+}
+
+func agentName() string {
+	if name := str(activeAgent["name"]); name != "" { return name }
+	return "acx-openapi-runtime"
+}
+
+func agentVersion() string {
+	if version := str(activeAgent["version"]); version != "" { return version }
+	return "0.3.0"
 }
 
 func connectionBaseURL() string {
