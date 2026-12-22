@@ -99,17 +99,8 @@ Next.js discovery is static and intentionally conservative. It does not execute 
 ## Better Auth OAuth forwarding
 
 When `acx nextjs` detects a Next.js project that already registers Better Auth's
-`mcp()` plugin from `@better-auth/mcp`, it enables
-`connections.api.auth.forward_incoming_bearer` automatically. ACX forwards the
-Bearer access token supplied by the MCP client to the upstream Next.js API. The
-application's Better Auth integration remains responsible for validating the
-token, its audience, scopes, expiry, and the user's permissions.
-
-This does not convert OAuth access tokens into Better Auth browser sessions. API
-routes protected only by session cookies must be updated to accept and validate
-OAuth bearer tokens (for example, through Better Auth's MCP token verification
-helpers). Routes that already validate MCP OAuth tokens work without further
-changes.
+`mcp()` plugin from `@better-auth/mcp`, it reports the integration but does not
+enable token forwarding automatically.
 
 For an existing ACX project, run:
 
@@ -121,6 +112,19 @@ This command requires the Better Auth MCP plugin to already be configured in the
 Next.js application. It updates only the ACX connection setting and regenerates
 the embedded runtime; it does not alter the application's authentication
 configuration or database.
+
+**Security requirement:** use this forwarding mode only when the upstream API
+intentionally accepts the same resource-bound OAuth token issued for the MCP
+resource. Better Auth binds MCP access tokens to their configured resource
+(audience). A separate downstream API must receive a token for its own audience;
+use OAuth token exchange for that architecture instead. Current Better Auth
+1.7 MCP integrations issue resource-bound tokens; the documented token-exchange
+companion is in the 1.8 beta line.
+
+This does not convert OAuth access tokens into Better Auth browser sessions. API
+routes protected only by session cookies must be updated to accept and validate
+OAuth bearer tokens. Routes that already validate the same MCP resource token
+work without further changes.
 
 ACX never stores or logs the incoming access token. It is forwarded per request
 only when `forward_incoming_bearer: true` is set. Explicit upstream
