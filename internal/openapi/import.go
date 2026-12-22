@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -76,12 +77,7 @@ func Import(projectDir, specPath string) error {
 	}
 	module := filepath.Join(projectDir, "go.mod")
 	if _, err := os.Stat(module); os.IsNotExist(err) {
-		name := strings.ToLower(filepath.Base(filepath.Clean(projectDir)))
-		if name == ".acx" { name = filepath.Base(filepath.Dir(filepath.Clean(projectDir))) }
-		name = strings.NewReplacer(" ", "-", "_", "-", ".", "-").Replace(name)
-		name = strings.Trim(name, "-")
-		if name == "" || name == "." || name == string(os.PathSeparator) { name = "api" }
-		if err := os.WriteFile(module, []byte("module acx.local/"+name+"\n\ngo 1.23\n"), 0644); err != nil {
+		if err := os.WriteFile(module, []byte("module acx.local/acx-container\n\ngo 1.23\n"), 0644); err != nil {
 			return fmt.Errorf("write project go.mod: %w", err)
 		}
 	}
@@ -105,6 +101,11 @@ func Import(projectDir, specPath string) error {
 	connectionRaw, err := yaml.Marshal(connection)
 	if err != nil { return fmt.Errorf("encode connection manifest: %w", err) }
 	if err := os.WriteFile(filepath.Join(projectDir, "connections.yaml"), connectionRaw, 0644); err != nil { return fmt.Errorf("write connection manifest: %w", err) }
+	sort.Slice(capabilities, func(i, j int) bool {
+		left, _ := capabilities[i].(map[string]any)
+		right, _ := capabilities[j].(map[string]any)
+		return fmt.Sprint(left["name"]) < fmt.Sprint(right["name"])
+	})
 	capabilityRaw, err := yaml.Marshal(map[string]any{"version":"1.0", "capabilities":capabilities})
 	if err != nil { return fmt.Errorf("encode capabilities manifest: %w", err) }
 	if err := os.WriteFile(filepath.Join(projectDir, "capabilities.yaml"), capabilityRaw, 0644); err != nil { return fmt.Errorf("write capabilities manifest: %w", err) }
