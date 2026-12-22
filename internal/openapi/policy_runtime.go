@@ -71,7 +71,7 @@ func policyMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		if json.Unmarshal(raw, &request) == nil && str(request["method"]) == "tools/call" {
 			params := obj(request["params"])
 			name := str(params["name"])
-			if err := authorizeCapability(name); err != nil {
+			if err := authorizeCapability(name, r.Header.Get("Authorization")); err != nil {
 				writeJSON(w, http.StatusOK, map[string]any{
 					"jsonrpc":"2.0", "id":request["id"],
 					"result":map[string]any{"isError":true,"content":[]any{map[string]any{"type":"text","text":"ACX policy denied execution: "+err.Error()}}},
@@ -111,6 +111,14 @@ func connectionAuthEnv(field, fallback string) string {
 func apiToken() string { return os.Getenv(connectionAuthEnv("bearer_token_env", "ACX_API_TOKEN")) }
 func apiKey() string { return os.Getenv(connectionAuthEnv("api_key_env", "ACX_API_KEY")) }
 
+func forwardIncomingBearer() bool {
+	connections := obj(activeConnections["connections"])
+	api := obj(connections["api"])
+	auth := obj(api["auth"])
+	enabled, _ := auth["forward_incoming_bearer"].(bool)
+	return enabled
+}
+
 func capabilityEnabled(name string) bool {
 	if capabilityConfigLoaded {
 		enabled, ok := capabilityConfig[name]
@@ -132,7 +140,7 @@ func capabilityEnabled(name string) bool {
 	return true
 }
 
-func authorizeCapability(name string) error {
+func authorizeCapability(name, incomingAuthorization string) error {
 	if !capabilityEnabled(name) { return fmt.Errorf("capability %q is disabled by capability or policy configuration", name) }
 	defaults := obj(activePolicy["default"])
 	if enabled, ok := defaults["enabled"].(bool); ok && !enabled { return fmt.Errorf("capabilities are disabled by default policy") }
@@ -146,7 +154,7 @@ func authorizeCapability(name string) error {
 		if enabled, ok := rule["enabled"].(bool); ok && !enabled { return fmt.Errorf("capability disabled by rule %q", ruleID) }
 		if str(rule["effect"]) == "deny" { return fmt.Errorf("denied by rule %q", ruleID) }
 		constraints := obj(rule["constraints"])
-		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" {
+		if required, ok := constraints["require_authentication"].(bool); ok && required && apiToken() == "" && apiKey() == "" && !(forwardIncomingBearer() && hasBearerHeader(incomingAuthorization)) {
 			return fmt.Errorf("rule %q requires API authentication credentials", ruleID)
 		}
 		return nil
