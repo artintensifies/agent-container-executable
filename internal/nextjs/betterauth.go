@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -45,7 +46,7 @@ func DetectBetterAuth(root string) (*BetterAuthIntegration, error) {
 
 	env := readProjectEnv(root)
 	integration := &BetterAuthIntegration{AuthFile: authFile}
-	integration.Resource = resolveMCPResource(source, env)
+	integration.Resource = resolveACXResource(env)
 	integration.Scopes = resolveMCPScopes(source)
 	integration.Issuer = resolveBetterAuthIssuer(source, env)
 
@@ -68,6 +69,15 @@ func ConfigureBetterAuth(root, acxDir string) (*BetterAuthIntegration, error) {
 	integration, err := DetectBetterAuth(root)
 	if err != nil || integration == nil {
 		return integration, err
+	}
+	if err := generateNextMCPProxy(root); err != nil {
+		return nil, err
+	}
+	if err := writeProjectEnvValue(root, "ACX_MCP_RESOURCE", integration.Resource); err != nil {
+		return nil, err
+	}
+	if err := patchBetterAuthResource(integration.AuthFile, integration.Resource, sourceScopesExpression(integration.AuthFile)); err != nil {
+		return nil, err
 	}
 	connectionPath := filepath.Join(acxDir, "connections.yaml")
 	raw, err := os.ReadFile(connectionPath)
@@ -216,7 +226,7 @@ func readProjectEnv(root string) map[string]string {
 			values[key] = value
 		}
 	}
-	for _, key := range []string{"BETTER_AUTH_URL", "AUTH_URL", "NEXT_PUBLIC_APP_URL", "LAZULI_ADMIN_MCP_RESOURCE", "ACX_AUTH_ISSUER", "ACX_AUTH_RESOURCE"} {
+	for _, key := range []string{"BETTER_AUTH_URL", "AUTH_URL", "NEXT_PUBLIC_APP_URL", "LAZULI_ADMIN_MCP_RESOURCE", "ACX_AUTH_ISSUER", "ACX_AUTH_RESOURCE", "ACX_MCP_RESOURCE", "ACX_PUBLIC_URL", "NEXT_PUBLIC_APP_URL"} {
 		if value, ok := os.LookupEnv(key); ok && strings.TrimSpace(value) != "" {
 			values[key] = strings.TrimSpace(value)
 		}
@@ -379,4 +389,200 @@ func validateOAuthURL(label, value string) error {
 		return nil
 	}
 	return fmt.Errorf("Better Auth OAuth %s must use HTTPS; HTTP is allowed only for loopback development URLs", label)
+}
+
+
+func resolveACXResource(env map[string]string) string {
+	if value := strings.TrimSpace(env["ACX_MCP_RESOURCE"]); value != "" {
+		return value
+	}
+	origin := strings.TrimSpace(env["ACX_PUBLIC_URL"])
+	if origin == "" {
+		candidates := []string{env["NEXT_PUBLIC_APP_URL"], env["BETTER_AUTH_URL"], env["AUTH_URL"]}
+		for _, candidate := range candidates {
+			if strings.HasPrefix(strings.ToLower(candidate), "https://") {
+				origin = candidate
+				break
+			}
+		}
+		if origin == "" {
+			for _, candidate := range candidates {
+				if strings.TrimSpace(candidate) != "" {
+					origin = candidate
+					break
+				}
+			}
+		}
+	}
+	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+	origin = strings.TrimSuffix(origin, "/api/auth")
+	if origin == "" {
+		return ""
+	}
+	return origin + "/api/acx/mcp"
+}
+
+func sourceScopesExpression(authFile string) string {
+	raw, err := os.ReadFile(authFile)
+	if err != nil {
+		return "[\"openid\", \"profile\", \"offline_access\"]"
+	}
+	match := mcpCallPattern.FindStringSubmatch(string(raw))
+	if len(match) < 2 {
+		return "[\"openid\", \"profile\", \"offline_access\"]"
+	}
+	scope := scopePattern.FindStringSubmatch(match[1])
+	if len(scope) == 2 {
+		return strings.TrimSpace(scope[1])
+	}
+	return "[\"openid\", \"profile\", \"offline_access\"]"
+}
+
+func patchBetterAuthResource(authFile, resource, scopesExpression string) error {
+	original, err := os.ReadFile(authFile)
+	if err != nil {
+		return fmt.Errorf("read Better Auth config for patching: %w", err)
+	}
+	source := string(original)
+	if strings.Contains(source, "identifier: acxMcpResource") {
+		return nil
+	}
+	if !strings.Contains(source, "const acxMcpResource") {
+		insertAt := strings.Index(source, "export const auth")
+		if insertAt < 0 {
+			insertAt = strings.Index(source, "const auth")
+		}
+		if insertAt < 0 {
+			return fmt.Errorf("cannot safely patch %s: expected an auth declaration", authFile)
+		}
+		declaration := "const acxMcpResource = process.env.ACX_MCP_RESOURCE ?? " + strconv.Quote(resource) + ";\n\n"
+		source = source[:insertAt] + declaration + source[insertAt:]
+	}
+	call := mcpCallPattern.FindStringIndex(source)
+	if call == nil {
+		return fmt.Errorf("cannot safely patch %s: Better Auth mcp() configuration was not found", authFile)
+	}
+	block := source[call[0]:call[1]]
+	resourcesProperty := regexp.MustCompile("\\\\bresources\\\\s*:\\\\s*\\\\[")
+	if property := resourcesProperty.FindStringIndex(block); property != nil {
+		open := call[0] + property[1] - 1
+		close := matchingBracket(source, open)
+		if close < 0 {
+			return fmt.Errorf("cannot safely patch %s: resources array is unbalanced", authFile)
+		}
+		insertion := "\n        { identifier: acxMcpResource, name: \"ACX MCP\", allowedScopes: " + scopesExpression + " },\n"
+		previous := close - 1
+		for previous > open && (source[previous] == ' ' || source[previous] == '\t' || source[previous] == '\r' || source[previous] == '\n') {
+			previous--
+		}
+		if previous > open && source[previous] != '[' && source[previous] != ',' {
+			insertion = "," + insertion
+		}
+		source = source[:close] + insertion + source[close:]
+	} else {
+		resourceProperty := regexp.MustCompile("\\\\bresource\\\\s*:\\\\s*[^,\\\\n]+,?")
+		property := resourceProperty.FindStringIndex(block)
+		if property == nil {
+			return fmt.Errorf("cannot safely patch %s: mcp() has no resource property", authFile)
+		}
+		insertAt := call[0] + property[1]
+		addition := "\n        resources: [{ identifier: acxMcpResource, name: \"ACX MCP\", allowedScopes: " + scopesExpression + " }],"
+		source = source[:insertAt] + addition + source[insertAt:]
+	}
+
+	backupPath := authFile + ".acx.bak"
+	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
+		if err := os.WriteFile(backupPath, original, 0644); err != nil {
+			return fmt.Errorf("create Better Auth config backup: %w", err)
+		}
+	}
+	if err := os.WriteFile(authFile, []byte(source), 0644); err != nil {
+		return fmt.Errorf("update Better Auth config: %w", err)
+	}
+	return nil
+}
+
+func matchingBracket(source string, open int) int {
+	depth := 0
+	var quote byte
+	escaped := false
+	lineComment, blockComment := false, false
+	for index := open; index < len(source); index++ {
+		current := source[index]
+		if lineComment {
+			if current == '\n' {
+				lineComment = false
+			}
+			continue
+		}
+		if blockComment {
+			if current == '*' && index+1 < len(source) && source[index+1] == '/' {
+				blockComment = false
+				index++
+			}
+			continue
+		}
+		if quote != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if current == '\\' {
+				escaped = true
+				continue
+			}
+			if current == quote {
+				quote = 0
+			}
+			continue
+		}
+		if current == '/' && index+1 < len(source) {
+			if source[index+1] == '/' {
+				lineComment = true
+				index++
+				continue
+			}
+			if source[index+1] == '*' {
+				blockComment = true
+				index++
+				continue
+			}
+		}
+		if current == '"' || current == '\'' || current == 96 {
+			quote = current
+			continue
+		}
+		if current == '[' {
+			depth++
+		} else if current == ']' {
+			depth--
+			if depth == 0 {
+				return index
+			}
+		}
+	}
+	return -1
+}
+
+func writeProjectEnvValue(root, key, value string) error {
+	path := filepath.Join(root, ".env.local")
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "export "))
+		name, _, ok := strings.Cut(trimmed, "=")
+		if ok && strings.TrimSpace(name) == key {
+			return nil
+		}
+	}
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		raw = append(raw, '\n')
+	}
+	raw = append(raw, []byte(key+"="+value+"\n")...)
+	if err := os.WriteFile(path, raw, 0644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
 }
