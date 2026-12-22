@@ -69,8 +69,7 @@ func Init(root string) error {
 
 	betterAuth, authErr := ConfigureBetterAuth(root, acxDir)
 	if authErr != nil {
-		_ = os.RemoveAll(acxDir)
-		return authErr
+		fmt.Fprintf(os.Stderr, "Warning: Better Auth auto-configuration skipped: %v\\n", authErr)
 	}
 	if betterAuth != nil {
 		fmt.Printf("Detected Better Auth MCP provider: %s\n", betterAuth.AuthFile)
